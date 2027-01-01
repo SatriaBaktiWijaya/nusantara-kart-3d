@@ -7,6 +7,8 @@ import { ResultsScreen } from './ui/ResultsScreen';
 import { LightingRig } from './game/LightingRig';
 import { ShaderFX } from './game/ShaderFX';
 import { TrackScene } from './game/TrackScene';
+import { TrackObstacles } from './game/TrackObstacles';
+import { Skidmarks } from './game/Skidmarks';
 import { IndonesianProps } from './game/IndonesianProps';
 import { PlayerKart } from './game/PlayerKart';
 import { AIRacers } from './game/AIRacers';
@@ -134,6 +136,8 @@ export default function App() {
           <LightingRig trackId={selectedTrack} quality={quality} />
           <ShaderFX trackId={selectedTrack} />
           <TrackScene trackId={selectedTrack} />
+          <TrackObstacles key={`obs-${selectedTrack}-${raceId}`} trackId={selectedTrack} />
+          <Skidmarks key={`skid-${selectedTrack}-${raceId}`} />
           <IndonesianProps trackId={selectedTrack} />
           <PlayerKart key={`player-${selectedTrack}-${raceId}`} trackId={selectedTrack} />
           <AIRacers key={`ai-${selectedTrack}-${raceId}`} trackId={selectedTrack} />

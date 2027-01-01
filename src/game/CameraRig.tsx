@@ -12,6 +12,8 @@ export const CameraRig: React.FC = () => {
 
   const smoothPosRef = useRef(new THREE.Vector3(0, 4, -8));
   const smoothLookRef = useRef(new THREE.Vector3(0, 1, 0));
+  const smoothBankRef = useRef(0);
+  const smoothAirRef = useRef(0);
   const initializedRef = useRef(false);
 
   // Reusable scratch vectors to avoid GC churn at 60fps
@@ -20,6 +22,8 @@ export const CameraRig: React.FC = () => {
 
   useEffect(() => {
     initializedRef.current = false;
+    smoothBankRef.current = 0;
+    smoothAirRef.current = 0;
   }, [raceId, cameraMode]);
 
   useFrame((state, rawDelta) => {
@@ -35,7 +39,23 @@ export const CameraRig: React.FC = () => {
     const roll = liveRaceData.playerRoll;
     const pitch = liveRaceData.playerPitch;
     const hopY = liveRaceData.playerHopY;
+    const bankAngle = liveRaceData.playerBankAngle;
+    const airborne = liveRaceData.playerAirborne;
     const lookBack = liveRaceData.lookBack;
+
+    // Smoothly damp Mario Kart 8-style track banking & airborne feel
+    smoothBankRef.current = THREE.MathUtils.lerp(
+      smoothBankRef.current,
+      bankAngle,
+      1 - Math.exp(-7.5 * dt)
+    );
+    smoothAirRef.current = THREE.MathUtils.lerp(
+      smoothAirRef.current,
+      airborne ? 1 : 0,
+      1 - Math.exp(-6.5 * dt)
+    );
+    const bank = smoothBankRef.current;
+    const airFactor = smoothAirRef.current;
 
     const fx = Math.sin(rotY);
     const fz = Math.cos(rotY);
@@ -48,8 +68,8 @@ export const CameraRig: React.FC = () => {
     const t = state.clock.elapsedTime;
 
     if (cameraMode === 'tpp') {
-      const baseDist = isBoosting ? 7.35 : 6.45;
-      const height = 3.05;
+      const baseDist = (isBoosting ? 7.35 : 6.45) + airFactor * 0.55;
+      const height = 3.05 + airFactor * 0.22;
       const lookAhead = 7.5;
       const lateralOffset = lookBack ? 0 : -steer * 0.9;
 
@@ -72,7 +92,7 @@ export const CameraRig: React.FC = () => {
         );
         desiredLook.current.set(
           pos.x + fx * lookAhead + rx * (steer * 1.15),
-          pos.y + 1.2 + pitch * 3.0,
+          pos.y + 1.2 + pitch * 3.0 + airFactor * 0.75,
           pos.z + fz * lookAhead + rz * (steer * 1.15)
         );
       }
@@ -99,38 +119,43 @@ export const CameraRig: React.FC = () => {
         smoothPosRef.current.z
       );
       camera.lookAt(smoothLookRef.current);
+      // Subtle 0.35x road-bank roll in TPP for Mario Kart 8-style banked turns
+      camera.rotateZ((lookBack ? -1 : 1) * bank * 0.35);
 
-      const targetFov = isBoosting ? 78 : 62 + speedRatio * 6.5;
+      const targetFov = (isBoosting ? 78 : 62 + speedRatio * 6.5) + airFactor * 7.0;
       camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 7));
       camera.updateProjectionMatrix();
     } else if (cameraMode === 'fpp') {
       const { cockpitHeight, cockpitForward } = spec.physics;
-      // Subtle engine vibration in cockpit
-      const vibAmp = 0.004 + speedRatio * 0.005 + (isBoosting ? 0.008 : 0);
+      // Subtle engine vibration in cockpit (quiet at idle, scales up with speed/boost)
+      const vibAmp = 0.002 + speedRatio * 0.004 + (isBoosting ? 0.006 : 0);
       const vibY = Math.sin(t * 42) * vibAmp;
 
-      const eyeX = pos.x + fx * cockpitForward;
+      // Dead-center laterally (0) and pulled slightly back so both grips, hands, mirrors & gauges frame symmetrically
+      const camForward = cockpitForward - 0.24;
+      const eyeX = pos.x + fx * camForward;
       const eyeY = pos.y + hopY + cockpitHeight + vibY;
-      const eyeZ = pos.z + fz * cockpitForward;
+      const eyeZ = pos.z + fz * camForward;
 
       camera.position.set(eyeX, eyeY, eyeZ);
 
-      const dirSign = lookBack ? -1 : 1;
-      const lookDist = 18;
-      const turnPeek = lookBack ? 0 : -steer * 1.4;
+      // Scale banking & chassis roll by speed factor so standing still or driving slowly NEVER tilts the camera
+      const speedRollFactor = THREE.MathUtils.clamp(Math.abs(speed) / 22, 0, 1);
+      const chassisRoll = roll - bankAngle;
+      const vehicleRoll = bank * speedRollFactor * 0.25 + chassisRoll * speedRollFactor * 0.35;
 
-      desiredLook.current.set(
-        eyeX + fx * lookDist * dirSign + rx * turnPeek,
-        eyeY - pitch * lookDist * dirSign * 0.85 - 0.35,
-        eyeZ + fz * lookDist * dirSign + rz * turnPeek
-      );
+      // Clean Euler 'YXZ' orientation (avoids lookAt + post-hoc rotateZ yaw/roll skew)
+      const camYaw = lookBack ? rotY : rotY + Math.PI;
+      const camPitch =
+        (lookBack ? pitch : -pitch) * 0.85 - 0.025 + (lookBack ? 0 : airFactor * 0.055);
+      const camRoll = lookBack ? vehicleRoll : -vehicleRoll;
 
-      camera.lookAt(desiredLook.current);
-      // Apply banking roll when turning/drifting
-      camera.rotateZ(lookBack ? -roll * 1.15 : roll * 1.15);
+      camera.rotation.set(camPitch, camYaw, camRoll, 'YXZ');
 
-      const targetFov = isBoosting ? 80 : 68 + speedRatio * 5;
-      camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 8));
+      const targetFov = (isBoosting ? 84 : 72 + speedRatio * 4.5) + airFactor * 5.0;
+      camera.fov = !initializedRef.current
+        ? targetFov
+        : THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 8));
       camera.updateProjectionMatrix();
       initializedRef.current = true;
     } else {
@@ -147,16 +172,19 @@ export const CameraRig: React.FC = () => {
 
       const dirSign = lookBack ? -1 : 1;
       const lookDist = 20;
+      const airPitchLift = lookBack ? 0 : airFactor * 1.05;
       desiredLook.current.set(
         eyeX + fx * lookDist * dirSign,
-        eyeY - pitch * lookDist * dirSign * 0.8 - 0.4,
+        eyeY - pitch * lookDist * dirSign * 0.8 - 0.4 + airPitchLift,
         eyeZ + fz * lookDist * dirSign
       );
 
       camera.lookAt(desiredLook.current);
-      camera.rotateZ(lookBack ? -roll * 0.7 : roll * 0.7);
+      const chassisRoll = roll - bankAngle;
+      const hoodRoll = chassisRoll * 0.45 + bank * 0.5;
+      camera.rotateZ(lookBack ? -hoodRoll : hoodRoll);
 
-      const targetFov = isBoosting ? 82 : 70 + speedRatio * 6;
+      const targetFov = (isBoosting ? 82 : 70 + speedRatio * 6) + airFactor * 6.5;
       camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 8));
       camera.updateProjectionMatrix();
       initializedRef.current = true;

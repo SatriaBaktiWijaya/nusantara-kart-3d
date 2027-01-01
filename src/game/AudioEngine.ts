@@ -9,6 +9,7 @@ interface EngineVoiceProfile {
   filterBase: number;
   filterMax: number;
   gainScale: number;
+  drive: number;
 }
 
 const ENGINE_PROFILES: Record<VehicleId, EngineVoiceProfile> = {
@@ -21,6 +22,7 @@ const ENGINE_PROFILES: Record<VehicleId, EngineVoiceProfile> = {
     filterBase: 650,
     filterMax: 2800,
     gainScale: 0.13,
+    drive: 1.85,
   },
   vespa: {
     baseFreq: 98,
@@ -31,6 +33,7 @@ const ENGINE_PROFILES: Record<VehicleId, EngineVoiceProfile> = {
     filterBase: 550,
     filterMax: 2200,
     gainScale: 0.12,
+    drive: 1.35,
   },
   bajaj: {
     baseFreq: 76,
@@ -41,6 +44,7 @@ const ENGINE_PROFILES: Record<VehicleId, EngineVoiceProfile> = {
     filterBase: 420,
     filterMax: 1650,
     gainScale: 0.14,
+    drive: 1.45,
   },
   kijang: {
     baseFreq: 64,
@@ -51,6 +55,7 @@ const ENGINE_PROFILES: Record<VehicleId, EngineVoiceProfile> = {
     filterBase: 360,
     filterMax: 1350,
     gainScale: 0.13,
+    drive: 1.05,
   },
   angkot: {
     baseFreq: 54,
@@ -61,6 +66,7 @@ const ENGINE_PROFILES: Record<VehicleId, EngineVoiceProfile> = {
     filterBase: 300,
     filterMax: 1150,
     gainScale: 0.14,
+    drive: 1.15,
   },
   truk_oleng: {
     baseFreq: 42,
@@ -71,6 +77,7 @@ const ENGINE_PROFILES: Record<VehicleId, EngineVoiceProfile> = {
     filterBase: 240,
     filterMax: 920,
     gainScale: 0.16,
+    drive: 1.7,
   },
 };
 
@@ -98,6 +105,8 @@ class AudioEngine {
   // Continuous engine & tire/boost nodes
   private engineMainOsc: OscillatorNode | null = null;
   private engineSubOsc: OscillatorNode | null = null;
+  private engineDriveGain: GainNode | null = null;
+  private engineShaper: WaveShaperNode | null = null;
   private engineFilter: BiquadFilterNode | null = null;
   private engineGain: GainNode | null = null;
 
@@ -121,6 +130,8 @@ class AudioEngine {
   // BGM sequencer state
   private bgmTimer: number | null = null;
   private bgmStep = 0;
+  private bgmFinalLap = false;
+  private readonly baseBgmStepMs = 115;
 
   public init(): void {
     if (typeof window === 'undefined') return;
@@ -167,6 +178,17 @@ class AudioEngine {
     return buffer;
   }
 
+  private createSoftClipCurve(amount = 2.4): Float32Array<ArrayBuffer> {
+    const samples = 1024;
+    const curve = new Float32Array(new ArrayBuffer(samples * 4));
+    const norm = Math.tanh(amount);
+    for (let i = 0; i < samples; i++) {
+      const x = (i * 2) / (samples - 1) - 1;
+      curve[i] = Math.tanh(x * amount) / norm;
+    }
+    return curve;
+  }
+
   private setupContinuousNodes(): void {
     if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.engineStarted) {
       return;
@@ -174,9 +196,11 @@ class AudioEngine {
 
     const now = this.ctx.currentTime;
 
-    // Engine main + sub oscillators
+    // Engine main + sub oscillators -> soft-clip overdrive -> filter -> gain
     const mainOsc = this.ctx.createOscillator();
     const subOsc = this.ctx.createOscillator();
+    const driveGain = this.ctx.createGain();
+    const shaper = this.ctx.createWaveShaper();
     const filter = this.ctx.createBiquadFilter();
     const gain = this.ctx.createGain();
 
@@ -184,6 +208,10 @@ class AudioEngine {
     subOsc.type = 'triangle';
     mainOsc.frequency.setValueAtTime(75, now);
     subOsc.frequency.setValueAtTime(37.5, now);
+
+    driveGain.gain.setValueAtTime(1.2, now);
+    shaper.curve = this.createSoftClipCurve(2.4);
+    shaper.oversample = '2x';
 
     filter.type = 'lowpass';
     filter.frequency.setValueAtTime(450, now);
@@ -194,9 +222,11 @@ class AudioEngine {
     const subGain = this.ctx.createGain();
     subGain.gain.value = 0.45;
 
-    mainOsc.connect(filter);
+    mainOsc.connect(driveGain);
     subOsc.connect(subGain);
-    subGain.connect(filter);
+    subGain.connect(driveGain);
+    driveGain.connect(shaper);
+    shaper.connect(filter);
     filter.connect(gain);
     gain.connect(this.sfxGain);
 
@@ -205,6 +235,8 @@ class AudioEngine {
 
     this.engineMainOsc = mainOsc;
     this.engineSubOsc = subOsc;
+    this.engineDriveGain = driveGain;
+    this.engineShaper = shaper;
     this.engineFilter = filter;
     this.engineGain = gain;
 
@@ -383,12 +415,17 @@ class AudioEngine {
         ? 0.015
         : profile.gainScale * (0.45 + Math.min(clamped, 1.1) * 0.65);
 
+    const targetDrive =
+      profile.drive * (0.85 + Math.min(clamped, 1.1) * 0.35) +
+      (boostActive ? 0.45 : 0);
+
     this.engineMainOsc?.frequency.setTargetAtTime(targetFreq, now, 0.05);
     this.engineSubOsc?.frequency.setTargetAtTime(
       targetFreq * profile.subRatio,
       now,
       0.05
     );
+    this.engineDriveGain?.gain.setTargetAtTime(targetDrive, now, 0.06);
     this.engineFilter?.frequency.setTargetAtTime(targetCutoff, now, 0.06);
     this.engineGain?.gain.setTargetAtTime(targetGain, now, 0.06);
 
@@ -460,6 +497,43 @@ class AudioEngine {
     this.init();
     if (!this.ctx || !this.sfxGain) return;
     const now = this.ctx.currentTime;
+
+    // Exhaust backfire pop transient (punchy double-pop ignition crack)
+    [0, 0.048].forEach((offset, idx) => {
+      if (!this.ctx || !this.sfxGain) return;
+      const t = now + offset;
+      const popOsc = this.ctx.createOscillator();
+      const popGain = this.ctx.createGain();
+      popOsc.type = 'triangle';
+      popOsc.frequency.setValueAtTime(idx === 0 ? 195 : 155, t);
+      popOsc.frequency.exponentialRampToValueAtTime(38, t + 0.065);
+
+      popGain.gain.setValueAtTime(idx === 0 ? 0.3 : 0.18, t);
+      popGain.gain.exponentialRampToValueAtTime(0.001, t + 0.072);
+
+      popOsc.connect(popGain);
+      popGain.connect(this.sfxGain);
+      popOsc.start(t);
+      popOsc.stop(t + 0.08);
+
+      if (this.noiseBuffer) {
+        const crack = this.ctx.createBufferSource();
+        crack.buffer = this.noiseBuffer;
+        const crackFilter = this.ctx.createBiquadFilter();
+        crackFilter.type = 'bandpass';
+        crackFilter.frequency.setValueAtTime(idx === 0 ? 950 : 1250, t);
+        crackFilter.Q.setValueAtTime(1.6, t);
+        const crackGain = this.ctx.createGain();
+        crackGain.gain.setValueAtTime(idx === 0 ? 0.28 : 0.16, t);
+        crackGain.gain.exponentialRampToValueAtTime(0.001, t + 0.058);
+
+        crack.connect(crackFilter);
+        crackFilter.connect(crackGain);
+        crackGain.connect(this.sfxGain);
+        crack.start(t);
+        crack.stop(t + 0.065);
+      }
+    });
 
     // Rising turbo synth sweep
     const osc = this.ctx.createOscillator();
@@ -628,6 +702,14 @@ class AudioEngine {
     if (!this.ctx || !this.sfxGain) return;
     const now = this.ctx.currentTime;
 
+    // Speed up BGM tempo by ~12% on Final Lap!
+    if (finalLap && !this.bgmFinalLap) {
+      this.bgmFinalLap = true;
+      if (this.bgmTimer !== null) {
+        this.scheduleBGMInterval(Math.round(this.baseBgmStepMs / 1.12));
+      }
+    }
+
     const notes = finalLap
       ? [523.25, 659.25, 783.99, 1046.5, 880.0, 1046.5, 1318.5]
       : [523.25, 659.25, 783.99, 1046.5];
@@ -690,113 +772,125 @@ class AudioEngine {
     });
   }
 
+  private scheduleBGMInterval(stepMs: number): void {
+    if (this.bgmTimer !== null) {
+      window.clearInterval(this.bgmTimer);
+    }
+    this.bgmTimer = window.setInterval(() => this.tickBGM(), stepMs);
+  }
+
+  private tickBGM(): void {
+    if (!this.ctx || !this.bgmGain || this.ctx.state !== 'running' || this.muted) {
+      return;
+    }
+
+    const now = this.ctx.currentTime;
+    const step = this.bgmStep % GAMELAN_MELODY.length;
+    const leadFreq = GAMELAN_MELODY[step];
+    const bassFreq = GAMELAN_BASS[step];
+
+    // Gamelan saron/bonang metallic lead
+    if (leadFreq !== null) {
+      const osc = this.ctx.createOscillator();
+      const overtone = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      const overGain = this.ctx.createGain();
+
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(leadFreq, now);
+
+      overtone.type = 'sine';
+      overtone.frequency.setValueAtTime(leadFreq * 2.0, now);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.24, now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+
+      overGain.gain.setValueAtTime(0.08, now);
+      overGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+
+      osc.connect(gain);
+      overtone.connect(overGain);
+      overGain.connect(gain);
+      gain.connect(this.bgmGain);
+
+      osc.start(now);
+      overtone.start(now);
+      osc.stop(now + 0.24);
+      overtone.stop(now + 0.13);
+    }
+
+    // Bouncy arcade bass
+    if (bassFreq !== null) {
+      const bOsc = this.ctx.createOscillator();
+      const bGain = this.ctx.createGain();
+      bOsc.type = 'square';
+      bOsc.frequency.setValueAtTime(bassFreq, now);
+
+      const bFilter = this.ctx.createBiquadFilter();
+      bFilter.type = 'lowpass';
+      bFilter.frequency.setValueAtTime(480, now);
+
+      bGain.gain.setValueAtTime(0.001, now);
+      bGain.gain.linearRampToValueAtTime(0.18, now + 0.01);
+      bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+
+      bOsc.connect(bFilter);
+      bFilter.connect(bGain);
+      bGain.connect(this.bgmGain);
+
+      bOsc.start(now);
+      bOsc.stop(now + 0.2);
+    }
+
+    // Kendang-style percussion pulse
+    if (step % 4 === 0) {
+      // Low kendang thump
+      const kOsc = this.ctx.createOscillator();
+      const kGain = this.ctx.createGain();
+      kOsc.type = 'sine';
+      kOsc.frequency.setValueAtTime(115, now);
+      kOsc.frequency.exponentialRampToValueAtTime(48, now + 0.08);
+      kGain.gain.setValueAtTime(0.24, now);
+      kGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      kOsc.connect(kGain);
+      kGain.connect(this.bgmGain);
+      kOsc.start(now);
+      kOsc.stop(now + 0.1);
+    } else if (step % 4 === 2 && this.noiseBuffer) {
+      // Crisp hi-hat / tak accent
+      const hSrc = this.ctx.createBufferSource();
+      hSrc.buffer = this.noiseBuffer;
+      const hFilter = this.ctx.createBiquadFilter();
+      hFilter.type = 'highpass';
+      hFilter.frequency.setValueAtTime(5500, now);
+      const hGain = this.ctx.createGain();
+      hGain.gain.setValueAtTime(0.09, now);
+      hGain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+      hSrc.connect(hFilter);
+      hFilter.connect(hGain);
+      hGain.connect(this.bgmGain);
+      hSrc.start(now);
+      hSrc.stop(now + 0.055);
+    }
+
+    this.bgmStep = (this.bgmStep + 1) % GAMELAN_MELODY.length;
+  }
+
   public startBGM(): void {
     this.init();
-    if (this.bgmTimer !== null) return;
+    this.bgmFinalLap = false;
+    if (this.bgmTimer !== null) {
+      this.scheduleBGMInterval(this.baseBgmStepMs);
+      return;
+    }
 
-    const stepMs = 115; // ~130 BPM 16th-note groove
     this.bgmStep = 0;
-
-    this.bgmTimer = window.setInterval(() => {
-      if (!this.ctx || !this.bgmGain || this.ctx.state !== 'running' || this.muted) {
-        return;
-      }
-
-      const now = this.ctx.currentTime;
-      const step = this.bgmStep % GAMELAN_MELODY.length;
-      const leadFreq = GAMELAN_MELODY[step];
-      const bassFreq = GAMELAN_BASS[step];
-
-      // Gamelan saron/bonang metallic lead
-      if (leadFreq !== null) {
-        const osc = this.ctx.createOscillator();
-        const overtone = this.ctx.createOscillator();
-        const gain = this.ctx.createGain();
-        const overGain = this.ctx.createGain();
-
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(leadFreq, now);
-
-        overtone.type = 'sine';
-        overtone.frequency.setValueAtTime(leadFreq * 2.0, now);
-
-        gain.gain.setValueAtTime(0.001, now);
-        gain.gain.linearRampToValueAtTime(0.24, now + 0.008);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-
-        overGain.gain.setValueAtTime(0.08, now);
-        overGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
-
-        osc.connect(gain);
-        overtone.connect(overGain);
-        overGain.connect(gain);
-        gain.connect(this.bgmGain);
-
-        osc.start(now);
-        overtone.start(now);
-        osc.stop(now + 0.24);
-        overtone.stop(now + 0.13);
-      }
-
-      // Bouncy arcade bass
-      if (bassFreq !== null) {
-        const bOsc = this.ctx.createOscillator();
-        const bGain = this.ctx.createGain();
-        bOsc.type = 'square';
-        bOsc.frequency.setValueAtTime(bassFreq, now);
-
-        const bFilter = this.ctx.createBiquadFilter();
-        bFilter.type = 'lowpass';
-        bFilter.frequency.setValueAtTime(480, now);
-
-        bGain.gain.setValueAtTime(0.001, now);
-        bGain.gain.linearRampToValueAtTime(0.18, now + 0.01);
-        bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-
-        bOsc.connect(bFilter);
-        bFilter.connect(bGain);
-        bGain.connect(this.bgmGain);
-
-        bOsc.start(now);
-        bOsc.stop(now + 0.2);
-      }
-
-      // Kendang-style percussion pulse
-      if (step % 4 === 0) {
-        // Low kendang thump
-        const kOsc = this.ctx.createOscillator();
-        const kGain = this.ctx.createGain();
-        kOsc.type = 'sine';
-        kOsc.frequency.setValueAtTime(115, now);
-        kOsc.frequency.exponentialRampToValueAtTime(48, now + 0.08);
-        kGain.gain.setValueAtTime(0.24, now);
-        kGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-        kOsc.connect(kGain);
-        kGain.connect(this.bgmGain);
-        kOsc.start(now);
-        kOsc.stop(now + 0.1);
-      } else if (step % 4 === 2 && this.noiseBuffer) {
-        // Crisp hi-hat / tak accent
-        const hSrc = this.ctx.createBufferSource();
-        hSrc.buffer = this.noiseBuffer;
-        const hFilter = this.ctx.createBiquadFilter();
-        hFilter.type = 'highpass';
-        hFilter.frequency.setValueAtTime(5500, now);
-        const hGain = this.ctx.createGain();
-        hGain.gain.setValueAtTime(0.09, now);
-        hGain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
-        hSrc.connect(hFilter);
-        hFilter.connect(hGain);
-        hGain.connect(this.bgmGain);
-        hSrc.start(now);
-        hSrc.stop(now + 0.055);
-      }
-
-      this.bgmStep = (this.bgmStep + 1) % GAMELAN_MELODY.length;
-    }, stepMs);
+    this.scheduleBGMInterval(this.baseBgmStepMs);
   }
 
   public stopBGM(): void {
+    this.bgmFinalLap = false;
     if (this.bgmTimer !== null) {
       window.clearInterval(this.bgmTimer);
       this.bgmTimer = null;

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { Environment, Lightformer } from '@react-three/drei';
@@ -189,6 +189,59 @@ const RainParticles: React.FC<{ count: number }> = ({ count }) => {
 };
 
 /**
+ * Procedural 2D feathered gradient texture for volumetric sun shafts.
+ * Smoothly fades to alpha = 0 on ALL 4 edges (left, right, top, bottom)
+ * so god ray planes dissolve seamlessly with zero visible polygon borders.
+ */
+function createSunShaftTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
+
+  const smoothstep = (edge0: number, edge1: number, x: number) => {
+    const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+    return t * t * (3 - 2 * t);
+  };
+
+  for (let y = 0; y < size; y++) {
+    const v = y / (size - 1); // 0 = top, 1 = bottom
+    // Soft vertical fade to 0 at both top and bottom edges
+    const vFade = smoothstep(0.0, 0.28, v) * (1 - smoothstep(0.38, 1.0, v));
+
+    for (let x = 0; x < size; x++) {
+      const u = x / (size - 1); // 0 = left, 1 = right
+      // Smooth bell-curve horizontal fade to 0 at both left and right edges
+      const hBell = Math.pow(Math.sin(u * Math.PI), 2.4);
+      // Subtle soft internal beam modulation
+      const streak = 0.85 + 0.15 * Math.sin(u * Math.PI * 5.0);
+
+      let alpha = hBell * vFade * streak;
+      if (x === 0 || x === size - 1 || y === 0 || y === size - 1) {
+        alpha = 0;
+      }
+
+      const val = Math.max(0, Math.min(255, Math.round(alpha * 255)));
+      const idx = (y * size + x) * 4;
+      data[idx] = val;
+      data[idx + 1] = val;
+      data[idx + 2] = val;
+      data[idx + 3] = val;
+    }
+  }
+
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
  * Volumetric Light (God Rays / Sun Shafts) & Drifting Volumetric Mist Layers following player horizon.
  */
 const VolumetricAtmosphere: React.FC<{
@@ -199,6 +252,9 @@ const VolumetricAtmosphere: React.FC<{
 }> = ({ shaftColor, shaftOpacity, mistColor, mistOpacity }) => {
   const groupRef = useRef<THREE.Group>(null);
   const mistRefs = useRef<Array<THREE.Mesh | null>>([]);
+  const shaftTexture = useMemo(() => createSunShaftTexture(), []);
+
+  useEffect(() => () => shaftTexture.dispose(), [shaftTexture]);
 
   useFrame(({ clock }) => {
     const p = liveRaceData.playerPos;
@@ -215,30 +271,47 @@ const VolumetricAtmosphere: React.FC<{
 
   return (
     <group ref={groupRef}>
-      {/* Volumetric Sun Shafts (angled additive cones cutting from sky) */}
+      {/* Soft Feathered Volumetric Sun Shaft Planes (zero visible polygon cutoffs) */}
       {shaftOpacity > 0.04 &&
         [
-          [28, 34, -32, 1.0],
-          [56, 38, -54, 1.35],
-          [-22, 32, -48, 0.9],
-          [12, 36, 34, 1.1],
+          [28, 36, -34, 1.05],
+          [56, 40, -56, 1.35],
+          [-22, 34, -50, 0.95],
+          [12, 38, 34, 1.1],
         ].map(([x, y, z, sc], i) => (
-          <mesh
+          <group
             key={i}
             position={[x, y, z]}
             rotation={[0.38, 0.25, -0.52]}
             scale={[sc, 1, sc]}
           >
-            <coneGeometry args={[12, 78, 12, 1, true]} />
-            <meshBasicMaterial
-              color={shaftColor}
-              transparent
-              opacity={shaftOpacity}
-              depthWrite={false}
-              side={THREE.DoubleSide}
-              blending={THREE.AdditiveBlending}
-            />
-          </mesh>
+            <mesh>
+              <planeGeometry args={[28, 86]} />
+              <meshBasicMaterial
+                color={shaftColor}
+                map={shaftTexture}
+                alphaMap={shaftTexture}
+                transparent
+                opacity={shaftOpacity * 1.5}
+                depthWrite={false}
+                side={THREE.DoubleSide}
+                blending={THREE.AdditiveBlending}
+              />
+            </mesh>
+            <mesh rotation={[0, Math.PI * 0.5, 0]}>
+              <planeGeometry args={[28, 86]} />
+              <meshBasicMaterial
+                color={shaftColor}
+                map={shaftTexture}
+                alphaMap={shaftTexture}
+                transparent
+                opacity={shaftOpacity * 1.25}
+                depthWrite={false}
+                side={THREE.DoubleSide}
+                blending={THREE.AdditiveBlending}
+              />
+            </mesh>
+          </group>
         ))}
 
       {/* Drifting Layered Volumetric Mist Planes */}

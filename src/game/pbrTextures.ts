@@ -50,7 +50,7 @@ const cache: Partial<
 > = {};
 
 /**
- * 1. WORN ASPHALT PBR (cracked, weathered Indonesian asphalt + aggregate + tar patches + faded markings)
+ * 1. WORN ASPHALT PBR (fine realistic Indonesian asphalt + subtle wear + crisp markings painted LAST)
  */
 export function getWornAsphaltPbr(): PbrTextureSet {
   if (cache.asphalt) return cache.asphalt;
@@ -59,93 +59,109 @@ export function getWornAsphaltPbr(): PbrTextureSet {
   const { albedo, bump, rough } = createCanvasPair(size);
   const rand = makeRng(4011);
 
-  // Base fill
-  albedo.ctx.fillStyle = '#252931';
+  // Clean dark asphalt base
+  albedo.ctx.fillStyle = '#2a2f38';
   albedo.ctx.fillRect(0, 0, size, size);
   bump.ctx.fillStyle = '#808080';
   bump.ctx.fillRect(0, 0, size, size);
-  rough.ctx.fillStyle = '#d8d8d8'; // ~0.85 roughness
+  rough.ctx.fillStyle = '#d4d4d4'; // ~0.83 roughness
   rough.ctx.fillRect(0, 0, size, size);
 
-  // Weathered darker tar patches (wrapped seamlessly in Y)
-  for (let i = 0; i < 14; i++) {
-    const x = 45 + rand() * (size - 90);
+  // Soft, organic tonal variation (feathered radial gradients — no harsh circular blotches)
+  for (let i = 0; i < 10; i++) {
+    const x = 60 + rand() * (size - 120);
     const y = rand() * size;
-    const rx = 22 + rand() * 52;
-    const ry = 28 + rand() * 68;
+    const rx = 44 + rand() * 58;
+    const ry = 64 + rand() * 88;
+    const strength = 0.05 + rand() * 0.06;
 
-    const drawPatch = (dy: number) => {
-      albedo.ctx.fillStyle = `rgba(18, 20, 25, ${0.22 + rand() * 0.22})`;
+    const drawSoftTone = (dy: number) => {
+      albedo.ctx.save();
+      albedo.ctx.translate(x, y + dy);
+      albedo.ctx.scale(1, ry / rx);
+      const gA = albedo.ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+      gA.addColorStop(0, `rgba(22, 25, 32, ${strength})`);
+      gA.addColorStop(0.6, `rgba(22, 25, 32, ${strength * 0.4})`);
+      gA.addColorStop(1, 'rgba(22, 25, 32, 0)');
+      albedo.ctx.fillStyle = gA;
       albedo.ctx.beginPath();
-      albedo.ctx.ellipse(x, y + dy, rx, ry, rand() * Math.PI, 0, Math.PI * 2);
+      albedo.ctx.arc(0, 0, rx, 0, Math.PI * 2);
       albedo.ctx.fill();
+      albedo.ctx.restore();
 
-      rough.ctx.fillStyle = 'rgba(135, 135, 135, 0.35)'; // slightly smoother tar
+      rough.ctx.save();
+      rough.ctx.translate(x, y + dy);
+      rough.ctx.scale(1, ry / rx);
+      const gR = rough.ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+      gR.addColorStop(0, 'rgba(175, 175, 175, 0.22)');
+      gR.addColorStop(0.65, 'rgba(175, 175, 175, 0.08)');
+      gR.addColorStop(1, 'rgba(175, 175, 175, 0)');
+      rough.ctx.fillStyle = gR;
       rough.ctx.beginPath();
-      rough.ctx.ellipse(x, y + dy, rx, ry, 0, 0, Math.PI * 2);
+      rough.ctx.arc(0, 0, rx, 0, Math.PI * 2);
       rough.ctx.fill();
+      rough.ctx.restore();
     };
-    drawPatch(0);
-    drawPatch(-size);
-    drawPatch(size);
+    drawSoftTone(0);
+    drawSoftTone(-size);
+    drawSoftTone(size);
   }
 
-  // Fine mineral aggregate grain
-  for (let i = 0; i < 20000; i++) {
+  // Fine, subtle 1px mineral aggregate grain
+  for (let i = 0; i < 24000; i++) {
     const x = Math.floor(rand() * size);
     const y = Math.floor(rand() * size);
-    const w = rand() > 0.82 ? 2 : 1;
-    const shade = Math.floor(24 + rand() * 44);
-    albedo.ctx.fillStyle = `rgb(${shade},${shade + 2},${shade + 5})`;
-    albedo.ctx.fillRect(x, y, w, w);
+    const shade = Math.floor(34 + rand() * 22);
+    albedo.ctx.fillStyle = `rgb(${shade},${shade + 3},${shade + 7})`;
+    albedo.ctx.fillRect(x, y, 1, 1);
 
-    const b = Math.floor(95 + rand() * 75);
+    const b = Math.floor(110 + rand() * 36);
     bump.ctx.fillStyle = `rgb(${b},${b},${b})`;
-    bump.ctx.fillRect(x, y, w, w);
+    bump.ctx.fillRect(x, y, 1, 1);
 
     if (i % 3 === 0) {
-      const r = Math.floor(185 + rand() * 60);
+      const r = Math.floor(196 + rand() * 34);
       rough.ctx.fillStyle = `rgb(${r},${r},${r})`;
-      rough.ctx.fillRect(x, y, w, w);
+      rough.ctx.fillRect(x, y, 1, 1);
     }
   }
 
-  // Tire wear lanes (slightly darker & smoother)
+  // Smooth longitudinal tire wear lanes (subtle darkening & slight polish)
   const drawWear = (cx: number) => {
-    const gA = albedo.ctx.createLinearGradient(cx - 48, 0, cx + 48, 0);
-    gA.addColorStop(0, 'rgba(10,12,16,0)');
-    gA.addColorStop(0.5, 'rgba(10,12,16,0.34)');
-    gA.addColorStop(1, 'rgba(10,12,16,0)');
+    const gA = albedo.ctx.createLinearGradient(cx - 52, 0, cx + 52, 0);
+    gA.addColorStop(0, 'rgba(16,19,25,0)');
+    gA.addColorStop(0.5, 'rgba(16,19,25,0.18)');
+    gA.addColorStop(1, 'rgba(16,19,25,0)');
     albedo.ctx.fillStyle = gA;
-    albedo.ctx.fillRect(cx - 48, 0, 96, size);
+    albedo.ctx.fillRect(cx - 52, 0, 104, size);
 
-    const gR = rough.ctx.createLinearGradient(cx - 44, 0, cx + 44, 0);
-    gR.addColorStop(0, 'rgba(140,140,140,0)');
-    gR.addColorStop(0.5, 'rgba(140,140,140,0.42)');
-    gR.addColorStop(1, 'rgba(140,140,140,0)');
+    const gR = rough.ctx.createLinearGradient(cx - 48, 0, cx + 48, 0);
+    gR.addColorStop(0, 'rgba(155,155,155,0)');
+    gR.addColorStop(0.5, 'rgba(155,155,155,0.28)');
+    gR.addColorStop(1, 'rgba(155,155,155,0)');
     rough.ctx.fillStyle = gR;
-    rough.ctx.fillRect(cx - 44, 0, 88, size);
+    rough.ctx.fillRect(cx - 48, 0, 96, size);
   };
   drawWear(145);
   drawWear(367);
 
-  // Subtle weathered cracks
-  for (let c = 0; c < 10; c++) {
-    let cx = 50 + rand() * (size - 100);
+  // Subtle hairline weathered cracks (drawn BEFORE road markings)
+  for (let c = 0; c < 6; c++) {
+    let cx = 60 + rand() * (size - 120);
     let cy = rand() * size;
-    albedo.ctx.strokeStyle = 'rgba(8, 10, 14, 0.72)';
-    albedo.ctx.lineWidth = 1.4;
-    bump.ctx.strokeStyle = 'rgb(20, 20, 20)';
-    bump.ctx.lineWidth = 2.0;
+    albedo.ctx.strokeStyle = 'rgba(16, 18, 24, 0.34)';
+    albedo.ctx.lineWidth = 1.0;
+    bump.ctx.strokeStyle = 'rgb(64, 64, 64)';
+    bump.ctx.lineWidth = 1.3;
 
     albedo.ctx.beginPath();
     bump.ctx.beginPath();
     albedo.ctx.moveTo(cx, cy);
     bump.ctx.moveTo(cx, cy);
-    const segs = 6 + Math.floor(rand() * 8);
+    const segs = 5 + Math.floor(rand() * 6);
     for (let s = 0; s < segs; s++) {
-      cx += (rand() - 0.5) * 26;
-      cy += (rand() - 0.3) * 24;
+      cx += (rand() - 0.5) * 24;
+      cy += (rand() - 0.3) * 22;
       albedo.ctx.lineTo(cx, cy);
       bump.ctx.lineTo(cx, cy);
     }
@@ -153,25 +169,28 @@ export function getWornAsphaltPbr(): PbrTextureSet {
     bump.ctx.stroke();
   }
 
-  // Slightly weathered crisp white outer lane lines
-  albedo.ctx.fillStyle = 'rgba(241, 245, 249, 0.92)';
+  // Paint crisp white outer edge lines LAST (clean, zero dark speckling)
+  albedo.ctx.fillStyle = 'rgba(241, 245, 249, 0.94)';
   albedo.ctx.fillRect(22, 0, 14, size);
   albedo.ctx.fillRect(size - 36, 0, 14, size);
 
-  // Dashed yellow Indonesian center line
-  albedo.ctx.fillStyle = 'rgba(250, 204, 21, 0.92)';
+  // Paint crisp dashed yellow Indonesian center line LAST
+  albedo.ctx.fillStyle = 'rgba(250, 204, 21, 0.96)';
   for (let y = 18; y < size; y += 256) {
     albedo.ctx.fillRect(250, y, 12, Math.min(148, size - y));
   }
 
-  // Subtle wear scuffs across paint lines so markings feel painted onto worn asphalt
-  for (let i = 0; i < 450; i++) {
-    const lanePick = i % 3;
-    const x =
-      lanePick === 0 ? 22 + rand() * 14 : lanePick === 1 ? size - 36 + rand() * 14 : 250 + rand() * 12;
-    const y = rand() * size;
-    albedo.ctx.fillStyle = 'rgba(35, 39, 48, 0.55)';
-    albedo.ctx.fillRect(x, y, 2, 3);
+  // Even out bump & roughness under road paint so markings never sparkle or look speckled
+  bump.ctx.fillStyle = 'rgba(134, 134, 134, 0.85)';
+  bump.ctx.fillRect(22, 0, 14, size);
+  bump.ctx.fillRect(size - 36, 0, 14, size);
+  rough.ctx.fillStyle = 'rgba(175, 175, 175, 0.8)';
+  rough.ctx.fillRect(22, 0, 14, size);
+  rough.ctx.fillRect(size - 36, 0, 14, size);
+  for (let y = 18; y < size; y += 256) {
+    const dashH = Math.min(148, size - y);
+    bump.ctx.fillRect(250, y, 12, dashH);
+    rough.ctx.fillRect(250, y, 12, dashH);
   }
 
   cache.asphalt = {
@@ -183,7 +202,7 @@ export function getWornAsphaltPbr(): PbrTextureSet {
 }
 
 /**
- * 1B. RAIN-SLICKED WET ASPHALT PBR (organic wet puddles with ~0.06 roughness vs ~0.45 damp asphalt)
+ * 1B. RAIN-SLICKED WET ASPHALT PBR (smooth organic radial puddles + crisp markings painted LAST)
  */
 export function getWetAsphaltPbr(): PbrTextureSet {
   if (cache.wetAsphalt) return cache.wetAsphalt;
@@ -193,69 +212,78 @@ export function getWetAsphaltPbr(): PbrTextureSet {
   const rand = makeRng(4099);
 
   // Darker rain-soaked asphalt base
-  albedo.ctx.fillStyle = '#171a21';
+  albedo.ctx.fillStyle = '#1b1f27';
   albedo.ctx.fillRect(0, 0, size, size);
   bump.ctx.fillStyle = '#808080';
   bump.ctx.fillRect(0, 0, size, size);
-  rough.ctx.fillStyle = '#737373'; // ~0.45 damp asphalt base roughness
+  rough.ctx.fillStyle = '#787878'; // ~0.47 damp asphalt base roughness
   rough.ctx.fillRect(0, 0, size, size);
 
-  // Fine damp aggregate grain
-  for (let i = 0; i < 16000; i++) {
+  // Fine, subtle 1px damp aggregate grain
+  for (let i = 0; i < 18000; i++) {
     const x = Math.floor(rand() * size);
     const y = Math.floor(rand() * size);
-    const shade = Math.floor(16 + rand() * 32);
+    const shade = Math.floor(22 + rand() * 18);
     albedo.ctx.fillStyle = `rgb(${shade},${shade + 2},${shade + 5})`;
-    albedo.ctx.fillRect(x, y, 2, 2);
+    albedo.ctx.fillRect(x, y, 1, 1);
 
-    const b = Math.floor(96 + rand() * 64);
+    const b = Math.floor(112 + rand() * 32);
     bump.ctx.fillStyle = `rgb(${b},${b},${b})`;
     bump.ctx.fillRect(x, y, 1, 1);
   }
 
-  // Organic rain puddle patches (very low roughness ~0.06, flat bump, darker wet albedo)
-  for (let i = 0; i < 22; i++) {
-    const x = 42 + rand() * (size - 84);
+  // Smooth, organic rain puddle sheets (aspect-scaled radial gradients so every edge feathers to 0)
+  for (let i = 0; i < 14; i++) {
+    const x = 52 + rand() * (size - 104);
     const y = rand() * size;
-    const rx = 28 + rand() * 64;
-    const ry = 42 + rand() * 96;
-    const angle = (rand() - 0.5) * 0.45;
+    const rx = 44 + rand() * 58;
+    const ry = 72 + rand() * 110;
+    const angle = (rand() - 0.5) * 0.28;
 
     const drawPuddle = (dy: number) => {
+      // Gentle wet darkening (no harsh dark circles)
       albedo.ctx.save();
       albedo.ctx.translate(x, y + dy);
       albedo.ctx.rotate(angle);
-      const gA = albedo.ctx.createRadialGradient(0, 0, rx * 0.15, 0, 0, Math.max(rx, ry));
-      gA.addColorStop(0, 'rgba(8, 12, 18, 0.62)');
-      gA.addColorStop(0.7, 'rgba(12, 16, 24, 0.35)');
+      albedo.ctx.scale(1, ry / rx);
+      const gA = albedo.ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+      gA.addColorStop(0, 'rgba(10, 14, 22, 0.26)');
+      gA.addColorStop(0.55, 'rgba(12, 16, 24, 0.12)');
       gA.addColorStop(1, 'rgba(12, 16, 24, 0)');
       albedo.ctx.fillStyle = gA;
       albedo.ctx.beginPath();
-      albedo.ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      albedo.ctx.arc(0, 0, rx, 0, Math.PI * 2);
       albedo.ctx.fill();
       albedo.ctx.restore();
 
-      // Mirror-smooth roughness (~15/255 = 0.06) inside puddle
+      // Smooth mirror-like roughness transition (~0.07 at center -> damp base at edge)
       rough.ctx.save();
       rough.ctx.translate(x, y + dy);
       rough.ctx.rotate(angle);
-      const gR = rough.ctx.createRadialGradient(0, 0, rx * 0.2, 0, 0, Math.max(rx, ry));
-      gR.addColorStop(0, 'rgba(15, 15, 15, 0.95)');
-      gR.addColorStop(0.65, 'rgba(28, 28, 28, 0.8)');
-      gR.addColorStop(1, 'rgba(115, 115, 115, 0)');
+      rough.ctx.scale(1, ry / rx);
+      const gR = rough.ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+      gR.addColorStop(0, 'rgba(18, 18, 18, 0.88)');
+      gR.addColorStop(0.5, 'rgba(36, 36, 36, 0.58)');
+      gR.addColorStop(0.82, 'rgba(72, 72, 72, 0.22)');
+      gR.addColorStop(1, 'rgba(120, 120, 120, 0)');
       rough.ctx.fillStyle = gR;
       rough.ctx.beginPath();
-      rough.ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      rough.ctx.arc(0, 0, rx, 0, Math.PI * 2);
       rough.ctx.fill();
       rough.ctx.restore();
 
-      // Flatten bump inside puddle water surface
+      // Softly flatten bump inside puddle water surface
       bump.ctx.save();
       bump.ctx.translate(x, y + dy);
       bump.ctx.rotate(angle);
-      bump.ctx.fillStyle = 'rgba(128, 128, 128, 0.72)';
+      bump.ctx.scale(1, ry / rx);
+      const gB = bump.ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+      gB.addColorStop(0, 'rgba(128, 128, 128, 0.72)');
+      gB.addColorStop(0.65, 'rgba(128, 128, 128, 0.32)');
+      gB.addColorStop(1, 'rgba(128, 128, 128, 0)');
+      bump.ctx.fillStyle = gB;
       bump.ctx.beginPath();
-      bump.ctx.ellipse(0, 0, rx * 0.8, ry * 0.8, 0, 0, Math.PI * 2);
+      bump.ctx.arc(0, 0, rx, 0, Math.PI * 2);
       bump.ctx.fill();
       bump.ctx.restore();
     };
@@ -265,14 +293,22 @@ export function getWetAsphaltPbr(): PbrTextureSet {
     drawPuddle(size);
   }
 
-  // Wet lane markings
-  albedo.ctx.fillStyle = 'rgba(226, 232, 240, 0.86)';
+  // Paint crisp wet lane markings LAST
+  albedo.ctx.fillStyle = 'rgba(226, 232, 240, 0.90)';
   albedo.ctx.fillRect(22, 0, 14, size);
   albedo.ctx.fillRect(size - 36, 0, 14, size);
 
-  albedo.ctx.fillStyle = 'rgba(250, 204, 21, 0.88)';
+  albedo.ctx.fillStyle = 'rgba(250, 204, 21, 0.93)';
   for (let y = 18; y < size; y += 256) {
     albedo.ctx.fillRect(250, y, 12, Math.min(148, size - y));
+  }
+
+  // Smooth paint bump on wet road markings
+  bump.ctx.fillStyle = 'rgba(130, 130, 130, 0.75)';
+  bump.ctx.fillRect(22, 0, 14, size);
+  bump.ctx.fillRect(size - 36, 0, 14, size);
+  for (let y = 18; y < size; y += 256) {
+    bump.ctx.fillRect(250, y, 12, Math.min(148, size - y));
   }
 
   cache.wetAsphalt = {

@@ -507,7 +507,37 @@ function buildTerrainGeometry(track: TrackRuntimeData, trackId: TrackId): THREE.
 }
 
 /**
- * Instanced guardrail support posts along both edges of the track.
+ * Interpolates a banked track sample (point, tangent, right, up) at parameter t
+ * and builds a proper right-handed basis (+X = right, +Y = up, -Z = tangent)
+ * so road-hugging geometry never twists or flips on banked turns.
+ */
+function sampleBankedTrackFrame(track: TrackRuntimeData, t: number) {
+  const { samples } = track;
+  const n = samples.length;
+  const wrappedT = ((t % 1) + 1) % 1;
+  const fIdx = wrappedT * n;
+  const i0 = Math.floor(fIdx) % n;
+  const i1 = (i0 + 1) % n;
+  const alpha = fIdx - Math.floor(fIdx);
+
+  const s0 = samples[i0];
+  const s1 = samples[i1];
+
+  const point = s0.point.clone().lerp(s1.point, alpha);
+  const tangent = s0.tangent.clone().lerp(s1.tangent, alpha).normalize();
+  const up = s0.up.clone().lerp(s1.up, alpha).normalize();
+  const right = new THREE.Vector3().crossVectors(tangent, up).normalize();
+  up.crossVectors(right, tangent).normalize();
+
+  const negTangent = tangent.clone().negate();
+  const basis = new THREE.Matrix4().makeBasis(right, up, negTangent);
+  const quaternion = new THREE.Quaternion().setFromRotationMatrix(basis);
+
+  return { point, tangent, right, up, quaternion };
+}
+
+/**
+ * Instanced guardrail support posts along both edges of the track, aligned to banked surface up.
  */
 function GuardrailPosts({ track }: { track: TrackRuntimeData }) {
   const meshRef = useRef<THREE.InstancedMesh>(null);
@@ -515,6 +545,8 @@ function GuardrailPosts({ track }: { track: TrackRuntimeData }) {
   const transforms = useMemo(() => {
     const list: THREE.Matrix4[] = [];
     const dummy = new THREE.Object3D();
+    const basis = new THREE.Matrix4();
+    const negTangent = new THREE.Vector3();
     const step = 2;
 
     for (const side of [-1, 1] as const) {
@@ -525,7 +557,9 @@ function GuardrailPosts({ track }: { track: TrackRuntimeData }) {
           .addScaledVector(s.right, side * (track.wallOffset + 0.12))
           .addScaledVector(s.up, 0.55);
         dummy.position.copy(pos);
-        dummy.rotation.set(0, Math.atan2(s.tangent.x, s.tangent.z), 0);
+        negTangent.copy(s.tangent).negate();
+        basis.makeBasis(s.right, s.up, negTangent);
+        dummy.quaternion.setFromRotationMatrix(basis);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         list.push(dummy.matrix.clone());
@@ -572,23 +606,16 @@ function BoostPads({ track }: { track: TrackRuntimeData }) {
 
   const padTransforms = useMemo(() => {
     const halfW = track.roadWidth * 0.5;
-    const worldUp = new THREE.Vector3(0, 1, 0);
 
     return track.boostPads.map((pad, idx) => {
-      const point = track.curve.getPointAt(pad.t);
-      const tangent = track.curve.getTangentAt(pad.t).normalize();
-      const right = new THREE.Vector3().crossVectors(tangent, worldUp).normalize();
-      const up = new THREE.Vector3().crossVectors(right, tangent).normalize();
+      const { point, right, up, quaternion } = sampleBankedTrackFrame(track, pad.t);
 
       const pos = point
         .clone()
         .addScaledVector(right, pad.lateralOffset * halfW)
         .addScaledVector(up, 0.055);
 
-      const basis = new THREE.Matrix4().makeBasis(right, up, tangent);
-      const quat = new THREE.Quaternion().setFromRotationMatrix(basis);
-
-      return { id: idx, position: pos, quaternion: quat };
+      return { id: idx, position: pos, quaternion };
     });
   }, [track]);
 
@@ -606,6 +633,8 @@ function BoostPads({ track }: { track: TrackRuntimeData }) {
               roughness={0.25}
               metalness={0.2}
               toneMapped={false}
+              polygonOffset
+              polygonOffsetFactor={-2}
             />
           </mesh>
           <mesh position={[-1.78, 0.04, 0]}>

@@ -69,8 +69,13 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
     weightRoll: 0,
     roll: 0,
     pitch: 0,
+    bankAngle: 0,
     hopY: 0,
-    hopVel: 0,
+    airVelY: 0,
+    isAirborne: false,
+    isJumpAirtime: false,
+    squashY: 0,
+    squashVel: 0,
     wheelSpin: 0,
     isDrifting: false,
     driftDir: 0 as -1 | 0 | 1,
@@ -125,8 +130,13 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
     p.weightRoll = 0;
     p.roll = 0;
     p.pitch = 0;
+    p.bankAngle = 0;
     p.hopY = 0;
-    p.hopVel = 0;
+    p.airVelY = 0;
+    p.isAirborne = false;
+    p.isJumpAirtime = false;
+    p.squashY = 0;
+    p.squashVel = 0;
     p.wheelSpin = 0;
     p.isDrifting = false;
     p.driftDir = 0;
@@ -149,6 +159,8 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
 
     const closest = findClosestOnTrack(track, p.x, p.z);
     p.hintIndex = closest.sampleIndex;
+    p.y = closest.surfaceY;
+    p.bankAngle = closest.bankAngle;
 
     liveRaceData.playerPos.x = p.x;
     liveRaceData.playerPos.y = p.y;
@@ -161,6 +173,13 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
     liveRaceData.playerRoll = 0;
     liveRaceData.playerPitch = 0;
     liveRaceData.playerHopY = 0;
+    liveRaceData.playerBankAngle = closest.bankAngle;
+    liveRaceData.playerSlipIntensity = 0;
+    liveRaceData.playerAirborne = false;
+    liveRaceData.playerBraking = false;
+    liveRaceData.pendingJump = 0;
+    liveRaceData.pendingBump = 0;
+    liveRaceData.inMud = false;
     liveRaceData.lookBack = false;
 
     const existing = liveRaceData.racers['player'];
@@ -187,6 +206,7 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
     if (groupRef.current) {
       groupRef.current.position.set(p.x, p.y, p.z);
       groupRef.current.rotation.set(0, p.rotY, 0);
+      groupRef.current.scale.set(1, 1, 1);
     }
   }, [track, raceId, selectedVehicle]);
 
@@ -276,16 +296,22 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
       p.z += Math.cos(p.rotY) * p.speed * dt;
       const closest = findClosestOnTrack(track, p.x, p.z, p.hintIndex);
       p.hintIndex = closest.sampleIndex;
-      p.y = THREE.MathUtils.lerp(p.y, closest.point.y, Math.min(1, dt * 12));
+      p.y = THREE.MathUtils.lerp(p.y, closest.surfaceY, Math.min(1, dt * 12));
+      p.bankAngle = THREE.MathUtils.lerp(p.bankAngle, closest.bankAngle, Math.min(1, dt * 10));
       p.wheelSpin += p.speed * dt * 2.5;
       if (groupRef.current) {
         groupRef.current.position.set(p.x, p.y, p.z);
-        groupRef.current.rotation.set(0, p.rotY, 0);
+        groupRef.current.rotation.set(0, p.rotY, p.bankAngle, 'YXZ');
+        groupRef.current.scale.set(1, 1, 1);
       }
       liveRaceData.playerPos.x = p.x;
       liveRaceData.playerPos.y = p.y;
       liveRaceData.playerPos.z = p.z;
       liveRaceData.playerSpeed = p.speed;
+      liveRaceData.playerBankAngle = p.bankAngle;
+      liveRaceData.playerSlipIntensity = 0;
+      liveRaceData.playerBraking = false;
+      liveRaceData.playerAirborne = false;
       audioEngine.updateEngine(0.05, false, false, selectedVehicle);
       return;
     }
@@ -313,21 +339,47 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
       liveRaceData.pendingStun = 0;
     }
 
+    // Consume Jump Ramp & Polisi Tidur triggers
+    if (liveRaceData.pendingJump > 0) {
+      p.airVelY = Math.max(p.airVelY, liveRaceData.pendingJump);
+      p.isAirborne = true;
+      p.isJumpAirtime = true;
+      liveRaceData.playerAirborne = true;
+      liveRaceData.pendingJump = 0;
+      if (p.isDrifting) {
+        p.isDrifting = false;
+        p.driftDir = 0;
+        p.driftCharge = 0;
+        p.driftLevel = 0;
+      }
+    }
+    if (liveRaceData.pendingBump > 0) {
+      p.airVelY = Math.max(p.airVelY, liveRaceData.pendingBump);
+      liveRaceData.pendingBump = 0;
+    }
+
     // Handle R reset to track center
     if (liveRaceData.resetRequested) {
       liveRaceData.resetRequested = false;
       const c = findClosestOnTrack(track, p.x, p.z, p.hintIndex);
       p.x = c.point.x;
-      p.y = c.point.y + 0.3;
+      p.y = c.surfaceY + 0.3;
       p.z = c.point.z;
       p.rotY = Math.atan2(c.tangent.x, c.tangent.z);
       p.speed = 0;
+      p.hopY = 0;
+      p.airVelY = 0;
+      p.isAirborne = false;
+      p.isJumpAirtime = false;
+      p.squashY = 0;
+      p.squashVel = 0;
       p.isDrifting = false;
       p.driftDir = 0;
       p.driftCharge = 0;
       p.driftLevel = 0;
       p.stunTimer = 0;
       p.stunSpin = 0;
+      liveRaceData.playerAirborne = false;
       useGameStore.getState().showNotification('Reset ke lintasan!', '#38bdf8');
     }
 
@@ -354,21 +406,45 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
     const hopJustPressed = keys.hop && !prevHopPressedRef.current;
     prevHopPressedRef.current = keys.hop;
 
-    if (hopJustPressed && p.hopY <= 0.02 && !isStunned) {
-      p.hopVel = 5.4;
+    if (hopJustPressed && p.hopY <= 0.02 && !p.isAirborne && !isStunned) {
+      p.airVelY = 5.4;
     }
 
-    // Vertical hop integration
-    if (p.hopY > 0 || p.hopVel > 0) {
-      p.hopY += p.hopVel * dt;
-      p.hopVel -= 26 * dt;
+    // Vertical hop / jump ramp / bump integration with gravity (-26) & landing boost
+    if (p.hopY > 0 || p.airVelY > 0) {
+      p.hopY += p.airVelY * dt;
+      p.airVelY -= 26 * dt;
       if (p.hopY <= 0) {
         p.hopY = 0;
-        p.hopVel = 0;
+        const impactVel = -p.airVelY;
+        p.airVelY = 0;
+        if (p.isJumpAirtime) {
+          p.boostTimer = Math.max(p.boostTimer, 0.75);
+          p.squashY = -0.22;
+          p.squashVel = 0;
+          audioEngine.playBoost();
+          useGameStore.getState().showNotification('AIRTIME BOOST!', '#38bdf8');
+        } else if (impactVel > 3.5) {
+          p.squashY = -Math.min(0.14, impactVel * 0.018);
+          p.squashVel = 0;
+        }
+        p.isAirborne = false;
+        p.isJumpAirtime = false;
       }
     }
 
-    if (!isStunned && keys.hop && p.speed > 13) {
+    // Damped spring-back for landing suspension squash
+    if (p.squashY !== 0 || p.squashVel !== 0) {
+      const squashForce = -p.squashY * 140 - p.squashVel * 14;
+      p.squashVel += squashForce * dt;
+      p.squashY += p.squashVel * dt;
+      if (Math.abs(p.squashY) < 0.001 && Math.abs(p.squashVel) < 0.005) {
+        p.squashY = 0;
+        p.squashVel = 0;
+      }
+    }
+
+    if (!isStunned && !p.isAirborne && keys.hop && p.speed > 13) {
       if (!p.isDrifting && Math.abs(rawSteer) > 0) {
         p.isDrifting = true;
         p.driftDir = rawSteer > 0 ? 1 : -1;
@@ -404,17 +480,28 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
       else p.driftLevel = 0;
     }
 
-    // Current track sample before movement (for off-road drag)
+    // Current track sample before movement (for off-road & mud drag)
     const preClosest = findClosestOnTrack(track, p.x, p.z, p.hintIndex);
     const boostActive = p.boostTimer > 0;
     const invincibleActive = p.invincibleTimer > 0;
+    const mudPenalty = liveRaceData.inMud && !boostActive && !invincibleActive;
     const offRoadPenalty = preClosest.offRoad && !boostActive && !invincibleActive;
 
-    // Speed & Acceleration
+    // Speed & Snappier Mario Kart 8 Arcade Acceleration
     let targetMax = spec.physics.maxSpeed;
     if (boostActive) targetMax += 14;
     if (invincibleActive) targetMax += 6;
-    if (offRoadPenalty) targetMax *= 0.62;
+    if (mudPenalty) targetMax *= 0.56;
+    else if (offRoadPenalty) targetMax *= 0.62;
+
+    const speedFrac = THREE.MathUtils.clamp(
+      Math.max(0, p.speed) / Math.max(1, spec.physics.maxSpeed),
+      0,
+      1
+    );
+    // Punchy 1.65x launch torque below 50% top speed, tapering smoothly to 1.0x
+    const launchTorque =
+      speedFrac < 0.5 ? THREE.MathUtils.lerp(1.65, 1.0, speedFrac / 0.5) : 1.0;
 
     if (isStunned) {
       p.speed = THREE.MathUtils.lerp(p.speed, 0, Math.min(1, dt * 4.5));
@@ -422,7 +509,11 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
       // Strong arcade turbo push
       p.speed = Math.min(targetMax, p.speed + (spec.physics.acceleration * 1.9 + 22) * dt);
     } else if (keys.gas) {
-      const accel = offRoadPenalty ? spec.physics.acceleration * 0.6 : spec.physics.acceleration;
+      const accel = mudPenalty
+        ? spec.physics.acceleration * 0.55
+        : offRoadPenalty
+        ? spec.physics.acceleration * 0.6
+        : spec.physics.acceleration * launchTorque;
       if (p.speed < targetMax) {
         p.speed = Math.min(targetMax, p.speed + accel * dt);
       } else {
@@ -436,7 +527,7 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
       }
     } else {
       // Natural rolling friction
-      const drag = offRoadPenalty ? 24 : 11;
+      const drag = mudPenalty ? 28 : offRoadPenalty ? 24 : 11;
       if (Math.abs(p.speed) < 0.3) p.speed = 0;
       else p.speed -= Math.sign(p.speed) * drag * dt;
     }
@@ -554,23 +645,31 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
       }
     }
 
-    // Smooth elevation, slope pitch & Weight Transfer (squat on accel/boost, dive on brake)
-    p.y = THREE.MathUtils.lerp(p.y, closest.point.y, Math.min(1, dt * 16));
+    // Smooth banked elevation, slope pitch, airtime pitch & Weight Transfer
+    p.y = THREE.MathUtils.lerp(p.y, closest.surfaceY, Math.min(1, dt * 16));
+    p.bankAngle = THREE.MathUtils.lerp(p.bankAngle, closest.bankAngle, Math.min(1, dt * 10));
     const headingDotTangent = fx * closest.tangent.x + fz * closest.tangent.z;
     const slopePitch = -closest.tangent.y * headingDotTangent * 0.85;
 
     const longAccel = (p.speed - p.prevSpeed) / Math.max(dt, 0.001);
     p.prevSpeed = p.speed;
-    // Negative pitch = nose up (squat back on accel/boost); Positive pitch = nose down (brake dive)
+    // Negative pitch = nose up (squat back on accel/boost or jump ascent); Positive pitch = nose down
     const targetWeightPitch = THREE.MathUtils.clamp(
       -longAccel * 0.0022 - (boostActive ? 0.055 : 0),
       -0.11,
       0.095
     );
     p.weightPitch = THREE.MathUtils.lerp(p.weightPitch, targetWeightPitch, Math.min(1, dt * 8));
-    p.pitch = THREE.MathUtils.lerp(p.pitch, slopePitch + p.weightPitch, Math.min(1, dt * 10));
+    const airPitch = p.isAirborne || p.hopY > 0.2
+      ? THREE.MathUtils.clamp(-p.airVelY * 0.036, -0.38, 0.22)
+      : 0;
+    p.pitch = THREE.MathUtils.lerp(
+      p.pitch,
+      slopePitch + p.weightPitch + airPitch,
+      Math.min(1, dt * 10)
+    );
 
-    // Visual body rear-end step-out yaw + Weight Transfer Roll
+    // Visual body rear-end step-out yaw + Weight Transfer Roll + Road Banking Tilt
     const targetVisualYaw = p.isDrifting
       ? p.driftDir * 0.28 + p.slipAngle * 0.45
       : p.slipAngle * 0.55 + p.steer * 0.04;
@@ -582,7 +681,8 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
       ? -latG * 0.26 // Lean inward into turn
       : latG * (isTruck ? 0.145 : 0.085); // Roll outward (extra "oleng" on Truk Oleng!)
     p.weightRoll = THREE.MathUtils.lerp(p.weightRoll, targetWeightRoll, Math.min(1, dt * 8.5));
-    p.roll = p.weightRoll;
+    const bankRoll = p.isAirborne ? p.bankAngle * headingDotTangent * 0.4 : p.bankAngle * headingDotTangent;
+    p.roll = p.weightRoll + bankRoll;
 
     p.wheelSpin += p.speed * dt * 2.8;
 
@@ -659,6 +759,11 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
     if (groupRef.current) {
       groupRef.current.position.set(p.x, p.y + p.hopY, p.z);
       groupRef.current.rotation.set(p.pitch, p.rotY + p.visualYaw, p.roll, 'YXZ');
+      groupRef.current.scale.set(
+        1 - p.squashY * 0.45,
+        1 + p.squashY,
+        1 - p.squashY * 0.3
+      );
     }
 
     // Update 60fps shared liveRaceData
@@ -673,6 +778,10 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
     liveRaceData.playerRoll = p.roll;
     liveRaceData.playerPitch = p.pitch;
     liveRaceData.playerHopY = p.hopY;
+    liveRaceData.playerBankAngle = p.bankAngle;
+    liveRaceData.playerSlipIntensity = p.slipIntensity;
+    liveRaceData.playerAirborne = p.isAirborne || p.hopY > 0.35;
+    liveRaceData.playerBraking = keys.brake && !keys.gas && p.speed > 2;
 
     const effectiveT = p.lap === 1 && !p.passedHalfway && curT > 0.72 ? curT - 1 : curT;
     const totalProgress = p.finished ? trackSpec.laps + 1 : (p.lap - 1) + effectiveT;
