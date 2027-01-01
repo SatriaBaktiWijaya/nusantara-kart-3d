@@ -1,7 +1,7 @@
 import React, { useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import { Environment, Lightformer, Sky } from '@react-three/drei';
+import { Environment, Lightformer } from '@react-three/drei';
 import {
   Bloom,
   BrightnessContrast,
@@ -81,22 +81,22 @@ function getAtmosphereConfig(weather: WeatherMode, trackId: TrackId): Atmosphere
       mieDirectionalG: 0.86,
       fogColor: '#e8b98a',
       fogDensity: trackId === 'puncak_teh' ? 0.0034 : 0.0024,
-      hemiSky: '#fde68a',
-      hemiGround: '#4d7c41',
-      hemiIntensity: 0.88,
-      dirColor: '#ffd9ad',
-      dirIntensity: 2.4,
-      envTopColor: '#f59e0b',
-      envHorizonColor: '#fed7aa',
-      envGroundColor: '#3f6212',
-      shaftColor: '#fde68a',
-      shaftOpacity: 0.11,
-      mistOpacity: trackId === 'puncak_teh' ? 0.14 : 0.06,
-      gradeBrightness: 0.01,
-      gradeContrast: 0.1,
-      gradeSaturation: 0.12,
+      hemiSky: '#c7a47c',
+      hemiGround: '#3d5a34',
+      hemiIntensity: 0.65,
+      dirColor: '#ffbe82',
+      dirIntensity: 1.65,
+      envTopColor: '#b45309',
+      envHorizonColor: '#d97706',
+      envGroundColor: '#2d4410',
+      shaftColor: '#fbbf24',
+      shaftOpacity: 0.045,
+      mistOpacity: trackId === 'puncak_teh' ? 0.12 : 0.04,
+      gradeBrightness: -0.05,
+      gradeContrast: 0.14,
+      gradeSaturation: 0.14,
       gradeHue: -0.02,
-      vignetteDarkness: 0.36,
+      vignetteDarkness: 0.42,
     };
   }
 
@@ -108,24 +108,24 @@ function getAtmosphereConfig(weather: WeatherMode, trackId: TrackId): Atmosphere
     rayleigh: 0.95,
     mieCoefficient: 0.004,
     mieDirectionalG: 0.78,
-    fogColor: trackId === 'puncak_teh' ? '#c8e4d8' : '#bae6fd',
-    fogDensity: trackId === 'puncak_teh' ? 0.0032 : 0.0019,
-    hemiSky: '#7dd3fc',
-    hemiGround: trackId === 'pantai_dewata' ? '#e2c588' : '#3f6212',
-    hemiIntensity: 0.98,
-    dirColor: '#fff9eb',
-    dirIntensity: 2.55,
-    envTopColor: '#38bdf8',
-    envHorizonColor: '#e0f2fe',
-    envGroundColor: '#d4b475',
-    shaftColor: '#fef9c3',
-    shaftOpacity: 0.075,
-    mistOpacity: trackId === 'puncak_teh' ? 0.14 : 0.04,
-    gradeBrightness: 0.02,
-    gradeContrast: 0.06,
-    gradeSaturation: 0.14,
+    fogColor: trackId === 'puncak_teh' ? '#9cbeb4' : '#7cb9e8',
+    fogDensity: trackId === 'puncak_teh' ? 0.0028 : 0.0016,
+    hemiSky: '#5ca9e6',
+    hemiGround: trackId === 'pantai_dewata' ? '#c2a66e' : '#355414',
+    hemiIntensity: 0.72,
+    dirColor: '#fff1d6',
+    dirIntensity: 1.85,
+    envTopColor: '#0284c7',
+    envHorizonColor: '#7dd3fc',
+    envGroundColor: '#b59457',
+    shaftColor: '#fde68a',
+    shaftOpacity: 0.035,
+    mistOpacity: trackId === 'puncak_teh' ? 0.11 : 0.025,
+    gradeBrightness: -0.04,
+    gradeContrast: 0.1,
+    gradeSaturation: 0.12,
     gradeHue: 0,
-    vignetteDarkness: 0.28,
+    vignetteDarkness: 0.34,
   };
 }
 
@@ -302,18 +302,8 @@ export const LightingRig: React.FC<{
 
   return (
     <>
-      {/* Exponential Volumetric-Feel Distance Fog */}
+      {/* Exponential Volumetric-Feel Distance Fog (Sky is rendered by ShaderFX AtmosphericScatteringDome) */}
       <fogExp2 attach="fog" args={[theme.fogColor, theme.fogDensity]} />
-
-      {/* Procedural Physical Sky */}
-      <Sky
-        distance={450000}
-        sunPosition={theme.sunPosition}
-        turbidity={theme.turbidity}
-        rayleigh={theme.rayleigh}
-        mieCoefficient={theme.mieCoefficient}
-        mieDirectionalG={theme.mieDirectionalG}
-      />
 
       {/* Offline-safe Procedural IBL Environment (no remote HDRI fetches) */}
       <Environment resolution={128} frames={1}>
@@ -388,7 +378,7 @@ export const LightingRig: React.FC<{
       {/* High-Quality Emissive Bloom + Weather Color Grading + ACES Filmic ToneMapping */}
       {quality === 'high' && (
         <EffectComposer multisampling={0}>
-          <Bloom mipmapBlur luminanceThreshold={0.9} intensity={0.55} />
+          <Bloom mipmapBlur luminanceThreshold={1.15} intensity={0.45} />
           <BrightnessContrast
             brightness={theme.gradeBrightness}
             contrast={theme.gradeContrast}

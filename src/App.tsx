@@ -18,13 +18,18 @@ export default function App() {
   const phase = useGameStore((s) => s.phase);
   const selectedTrack = useGameStore((s) => s.selectedTrack);
   const quality = useGameStore((s) => s.quality);
+  const weather = useGameStore((s) => s.weather);
   const muted = useGameStore((s) => s.muted);
   const raceId = useGameStore((s) => s.raceId);
 
-  // Keep AudioEngine mute state synced with store
+  // Keep AudioEngine mute & weather ambience synced with store
   useEffect(() => {
     audioEngine.setMuted(muted);
   }, [muted]);
+
+  useEffect(() => {
+    audioEngine.setWeather(weather);
+  }, [weather]);
 
   // Stop BGM cleanly on menu or race finish
   useEffect(() => {

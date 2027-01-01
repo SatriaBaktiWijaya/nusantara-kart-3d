@@ -34,21 +34,21 @@ function getAtmospherePreset(trackId: TrackId, weather: WeatherMode): Atmosphere
   const [sx, sy, sz] = baseSun[trackId];
 
   if (weather === 'senja') {
-    // Deep fiery Indonesian golden-hour Rayleigh/Mie sunset
-    const lowY = trackId === 'pantai_dewata' ? 0.13 : 0.11;
+    // Rich cinematic Indonesian golden-hour Rayleigh/Mie sunset (non-blown-out)
+    const lowY = trackId === 'pantai_dewata' ? 0.14 : 0.12;
     return {
       sunDir: [sx, lowY, sz],
-      rayleighTint: [0.95, 0.44, 0.22],
-      zenithTint: [0.11, 0.14, 0.34],
-      mieColor: [1.0, 0.62, 0.24],
-      horizonColor: [0.98, 0.52, 0.24],
-      groundColor: [0.22, 0.15, 0.14],
-      rayleighStrength: 1.55,
-      mieStrength: 1.35,
-      mieG: 0.84,
-      sunIntensity: 1.45,
-      cloudCoverage: 0.44,
-      cloudDarkness: 0.18,
+      rayleighTint: [0.62, 0.28, 0.18],
+      zenithTint: [0.07, 0.1, 0.26],
+      mieColor: [0.85, 0.44, 0.18],
+      horizonColor: [0.76, 0.36, 0.18],
+      groundColor: [0.16, 0.11, 0.1],
+      rayleighStrength: 0.92,
+      mieStrength: 0.65,
+      mieG: 0.82,
+      sunIntensity: 0.72,
+      cloudCoverage: 0.46,
+      cloudDarkness: 0.28,
     };
   }
 
@@ -56,69 +56,69 @@ function getAtmospherePreset(trackId: TrackId, weather: WeatherMode): Atmosphere
     // Moody storm-blue scattering with soft overcast scatter
     return {
       sunDir: [sx, Math.max(0.28, sy * 0.72), sz],
-      rayleighTint: [0.34, 0.46, 0.62],
-      zenithTint: [0.11, 0.16, 0.24],
-      mieColor: [0.56, 0.68, 0.82],
-      horizonColor: [0.36, 0.44, 0.54],
-      groundColor: [0.12, 0.16, 0.19],
-      rayleighStrength: 0.78,
-      mieStrength: 0.52,
+      rayleighTint: [0.22, 0.32, 0.45],
+      zenithTint: [0.08, 0.12, 0.19],
+      mieColor: [0.38, 0.48, 0.6],
+      horizonColor: [0.28, 0.36, 0.46],
+      groundColor: [0.1, 0.13, 0.16],
+      rayleighStrength: 0.62,
+      mieStrength: 0.35,
       mieG: 0.62,
-      sunIntensity: 0.22,
+      sunIntensity: 0.15,
       cloudCoverage: 0.86,
-      cloudDarkness: 0.58,
+      cloudDarkness: 0.62,
     };
   }
 
-  // 'cerah' — crisp tropical azure sky, subtle circuit flavor
+  // 'cerah' — deep tropical sapphire sky, subtle circuit flavor
   if (trackId === 'pantai_dewata') {
     return {
       sunDir: [sx, 0.58, sz],
-      rayleighTint: [0.2, 0.56, 0.96],
-      zenithTint: [0.06, 0.32, 0.78],
-      mieColor: [1.0, 0.94, 0.8],
-      horizonColor: [0.72, 0.9, 0.98],
-      groundColor: [0.32, 0.46, 0.52],
-      rayleighStrength: 1.15,
-      mieStrength: 0.72,
-      mieG: 0.8,
-      sunIntensity: 1.35,
-      cloudCoverage: 0.28,
-      cloudDarkness: 0.06,
+      rayleighTint: [0.14, 0.42, 0.78],
+      zenithTint: [0.04, 0.2, 0.56],
+      mieColor: [0.85, 0.78, 0.62],
+      horizonColor: [0.46, 0.68, 0.84],
+      groundColor: [0.22, 0.34, 0.4],
+      rayleighStrength: 0.85,
+      mieStrength: 0.45,
+      mieG: 0.78,
+      sunIntensity: 0.7,
+      cloudCoverage: 0.3,
+      cloudDarkness: 0.12,
     };
   }
 
   if (trackId === 'puncak_teh') {
     return {
       sunDir: [sx, 0.44, sz],
-      rayleighTint: [0.28, 0.62, 0.88],
-      zenithTint: [0.12, 0.38, 0.68],
-      mieColor: [0.94, 0.97, 0.9],
-      horizonColor: [0.74, 0.88, 0.84],
-      groundColor: [0.18, 0.32, 0.24],
-      rayleighStrength: 1.05,
-      mieStrength: 0.82,
-      mieG: 0.78,
-      sunIntensity: 1.15,
-      cloudCoverage: 0.42,
-      cloudDarkness: 0.12,
+      rayleighTint: [0.18, 0.46, 0.7],
+      zenithTint: [0.07, 0.26, 0.5],
+      mieColor: [0.76, 0.82, 0.74],
+      horizonColor: [0.48, 0.66, 0.64],
+      groundColor: [0.14, 0.24, 0.18],
+      rayleighStrength: 0.8,
+      mieStrength: 0.48,
+      mieG: 0.76,
+      sunIntensity: 0.62,
+      cloudCoverage: 0.44,
+      cloudDarkness: 0.18,
     };
   }
 
   // gapura_kota cerah
   return {
     sunDir: [sx, 0.48, sz],
-    rayleighTint: [0.24, 0.55, 0.94],
-    zenithTint: [0.09, 0.34, 0.74],
-    mieColor: [1.0, 0.91, 0.74],
-    horizonColor: [0.78, 0.88, 0.96],
-    groundColor: [0.26, 0.34, 0.3],
-    rayleighStrength: 1.12,
-    mieStrength: 0.78,
-    mieG: 0.81,
-    sunIntensity: 1.28,
-    cloudCoverage: 0.34,
-    cloudDarkness: 0.08,
+    rayleighTint: [0.16, 0.42, 0.76],
+    zenithTint: [0.05, 0.22, 0.54],
+    mieColor: [0.84, 0.74, 0.58],
+    horizonColor: [0.5, 0.66, 0.8],
+    groundColor: [0.18, 0.24, 0.22],
+    rayleighStrength: 0.84,
+    mieStrength: 0.48,
+    mieG: 0.78,
+    sunIntensity: 0.68,
+    cloudCoverage: 0.36,
+    cloudDarkness: 0.14,
   };
 }
 

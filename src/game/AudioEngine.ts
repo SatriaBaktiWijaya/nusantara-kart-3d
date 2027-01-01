@@ -1,4 +1,4 @@
-import { VehicleId } from '../types/game';
+import { VehicleId, WeatherMode } from '../types/game';
 
 interface EngineVoiceProfile {
   baseFreq: number;
@@ -107,9 +107,15 @@ class AudioEngine {
   private boostNoiseGain: GainNode | null = null;
   private boostFilter: BiquadFilterNode | null = null;
 
+  private rainGain: GainNode | null = null;
+  private rainFilter: BiquadFilterNode | null = null;
+
   private noiseBuffer: AudioBuffer | null = null;
   private currentVehicle: VehicleId | null = null;
+  private currentWeather: WeatherMode = 'senja';
   private muted = false;
+  private masterVolume = 0.78;
+  private bgmVolume = 0.22;
   private engineStarted = false;
 
   // BGM sequencer state
@@ -244,6 +250,27 @@ class AudioEngine {
     this.boostFilter = boostFilter;
     this.boostNoiseGain = boostGain;
 
+    // Ambient rain patter & wet tire spray noise
+    const rainSource = this.ctx.createBufferSource();
+    rainSource.buffer = this.noiseBuffer;
+    rainSource.loop = true;
+
+    const rainFilter = this.ctx.createBiquadFilter();
+    rainFilter.type = 'bandpass';
+    rainFilter.frequency.setValueAtTime(1150, now);
+    rainFilter.Q.setValueAtTime(0.65, now);
+
+    const rainGain = this.ctx.createGain();
+    rainGain.gain.setValueAtTime(this.currentWeather === 'hujan' ? 0.08 : 0.0001, now);
+
+    rainSource.connect(rainFilter);
+    rainFilter.connect(rainGain);
+    rainGain.connect(this.sfxGain);
+    rainSource.start(now);
+
+    this.rainFilter = rainFilter;
+    this.rainGain = rainGain;
+
     this.engineStarted = true;
   }
 
@@ -252,8 +279,56 @@ class AudioEngine {
     if (this.ctx && this.masterGain) {
       const now = this.ctx.currentTime;
       this.masterGain.gain.cancelScheduledValues(now);
-      this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.75, now, 0.03);
+      this.masterGain.gain.setTargetAtTime(muted ? 0 : this.masterVolume, now, 0.03);
     }
+  }
+
+  public setMasterVolume(vol: number): void {
+    this.masterVolume = Math.max(0, Math.min(1, vol));
+    if (this.ctx && this.masterGain && !this.muted) {
+      this.masterGain.gain.setTargetAtTime(this.masterVolume, this.ctx.currentTime, 0.03);
+    }
+  }
+
+  public setBgmVolume(vol: number): void {
+    this.bgmVolume = Math.max(0, Math.min(0.6, vol));
+    if (this.ctx && this.bgmGain) {
+      this.bgmGain.gain.setTargetAtTime(this.bgmVolume, this.ctx.currentTime, 0.04);
+    }
+  }
+
+  public getVolumes(): { master: number; bgm: number } {
+    return { master: this.masterVolume, bgm: this.bgmVolume };
+  }
+
+  public setWeather(weather: WeatherMode): void {
+    this.currentWeather = weather;
+    if (this.ctx && this.rainGain) {
+      const now = this.ctx.currentTime;
+      this.rainGain.gain.setTargetAtTime(
+        weather === 'hujan' ? 0.085 : 0.0001,
+        now,
+        0.25
+      );
+    }
+  }
+
+  public playUiClick(): void {
+    this.init();
+    if (!this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(680, now);
+    osc.frequency.exponentialRampToValueAtTime(980, now + 0.045);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.08, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    osc.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.06);
   }
 
   public updateEngine(
@@ -276,16 +351,26 @@ class AudioEngine {
       if (this.engineSubOsc) this.engineSubOsc.type = profile.subType;
     }
 
-    // Subtle 2-tak flutter on rxking/vespa
-    const flutter =
-      vehicleId === 'rxking' || vehicleId === 'vespa'
-        ? Math.sin(now * 48) * 4.5
-        : Math.sin(now * 18) * 1.5;
+    // Subtle 2-tak flutter on rxking/vespa + simulated 4-gear cadence on cars/trucks
+    const isTwoStroke = vehicleId === 'rxking' || vehicleId === 'vespa';
+    const isGearedCar =
+      vehicleId === 'kijang' || vehicleId === 'angkot' || vehicleId === 'truk_oleng';
+
+    let effectiveRpm = Math.min(clamped, 1.25);
+    if (isGearedCar && clamped > 0.12) {
+      const gear = Math.min(4, Math.floor(clamped * 3.8) + 1);
+      const gearProgress = (clamped * 3.8) % 1;
+      effectiveRpm = 0.25 + (gear - 1) * 0.18 + gearProgress * 0.42;
+    }
+
+    const flutter = isTwoStroke
+      ? Math.sin(now * 58) * (4.5 + clamped * 4.0)
+      : Math.sin(now * 20) * 1.6;
 
     const targetFreq =
       profile.baseFreq +
-      (profile.maxFreq - profile.baseFreq) * Math.min(clamped, 1.25) +
-      (boostActive ? 45 : 0) +
+      (profile.maxFreq - profile.baseFreq) * effectiveRpm +
+      (boostActive ? 48 : 0) +
       flutter;
 
     const targetCutoff =
@@ -324,6 +409,13 @@ class AudioEngine {
       now,
       0.08
     );
+
+    // Rain ambience + wet tire spray intensification at speed
+    if (this.rainGain && this.rainFilter) {
+      const rainBase = this.currentWeather === 'hujan' ? 0.075 + clamped * 0.07 : 0.0001;
+      this.rainGain.gain.setTargetAtTime(rainBase, now, 0.12);
+      this.rainFilter.frequency.setTargetAtTime(980 + clamped * 900, now, 0.12);
+    }
   }
 
   public playCountdown(n: number): void {

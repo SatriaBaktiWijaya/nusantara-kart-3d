@@ -18,6 +18,7 @@ import {
 import { POWER_UPS, PowerUpType, VEHICLES, WeatherMode } from '../types/game';
 import { liveRaceData, useGameStore } from '../store/gameStore';
 import { getTrackData } from '../tracks/trackMath';
+import { audioEngine } from '../game/AudioEngine';
 
 const POWER_UP_KEYS = Object.keys(POWER_UPS) as PowerUpType[];
 
@@ -76,6 +77,9 @@ export function RaceHUD() {
   const togglePause = useGameStore((s) => s.togglePause);
   const startRace = useGameStore((s) => s.startRace);
   const returnToMenu = useGameStore((s) => s.returnToMenu);
+
+  const [masterVol, setMasterVol] = useState(() => Math.round(audioEngine.getVolumes().master * 100));
+  const [bgmVol, setBgmVol] = useState(() => Math.round((audioEngine.getVolumes().bgm / 0.6) * 100));
 
   // Roulette animation index
   const [rouletteIdx, setRouletteIdx] = useState(0);
@@ -185,26 +189,26 @@ export function RaceHUD() {
           <div className="flex items-center gap-2.5">
             {/* Position Badge */}
             <div
-              className={`flex items-baseline gap-0.5 px-3.5 py-2 rounded-2xl bg-gradient-to-br border shadow-xl ${posStyle}`}
+              className={`font-racing flex items-baseline gap-0.5 px-4 py-2 rounded-2xl bg-gradient-to-br border ring-1 ring-inset ring-white/25 shadow-2xl ${posStyle}`}
             >
-              <span className="text-3xl sm:text-4xl font-black leading-none tabular-nums">
+              <span className="text-3xl sm:text-4xl font-black leading-none font-mono-num tracking-tight">
                 {hud.position}
               </span>
-              <span className="text-sm font-black uppercase">
+              <span className="text-xs font-black uppercase">
                 {getOrdinalSuffix(hud.position)}
               </span>
-              <span className="text-xs font-bold opacity-75 ml-1">/ {hud.totalRacers}</span>
+              <span className="text-xs font-bold opacity-70 ml-1">/ {hud.totalRacers}</span>
             </div>
 
             {/* Lap & Timer Stack */}
-            <div className="flex flex-col gap-1 px-3.5 py-2 rounded-2xl bg-slate-950/75 border border-white/15 backdrop-blur-md shadow-xl">
+            <div className="flex flex-col gap-1 px-3.5 py-2 rounded-2xl bg-slate-950/70 border border-white/15 ring-1 ring-inset ring-white/10 backdrop-blur-xl shadow-2xl">
               <div className="flex items-center gap-2">
                 <Flag
                   className={`w-3.5 h-3.5 ${
                     hud.lap >= hud.totalLaps ? 'text-amber-400 animate-pulse' : 'text-red-400'
                   }`}
                 />
-                <span className="text-xs font-black tracking-wider uppercase text-white tabular-nums">
+                <span className="font-racing text-xs font-black tracking-wider uppercase text-white tabular-nums">
                   LAP {Math.min(hud.lap, hud.totalLaps)}/{hud.totalLaps}
                 </span>
                 {hud.lap >= hud.totalLaps && (
@@ -213,7 +217,7 @@ export function RaceHUD() {
                   </span>
                 )}
               </div>
-              <div className="text-base font-extrabold text-amber-300 tabular-nums leading-none">
+              <div className="font-mono-num text-base font-bold text-amber-300 leading-none">
                 {formatRaceTime(hud.raceTimeMs)}
               </div>
             </div>
@@ -488,15 +492,20 @@ export function RaceHUD() {
         {/* BOTTOM-RIGHT: Drift Mini-Turbo + Speedometer + RPM */}
         <div className="ml-auto flex items-end gap-3">
           {/* 3-Tier Drift Mini-Turbo Meter */}
-          <div className="flex flex-col gap-1.5 w-36 px-3 py-2.5 rounded-2xl bg-slate-950/80 border border-white/15 backdrop-blur-md shadow-xl">
+          <div className="flex flex-col gap-1.5 w-40 px-3.5 py-2.5 rounded-2xl bg-slate-950/75 border border-white/15 ring-1 ring-inset ring-white/10 backdrop-blur-xl shadow-2xl">
             <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider">
-              <span style={{ color: hud.boostTimer > 0 ? '#fbbf24' : driftColor }}>
+              <span className="font-racing" style={{ color: hud.boostTimer > 0 ? '#fbbf24' : driftColor }}>
                 {hud.boostTimer > 0 ? 'NITRO AKTIF!' : driftLabel}
               </span>
-              <Zap
-                className="w-3.5 h-3.5"
-                style={{ color: hud.boostTimer > 0 ? '#fbbf24' : driftColor }}
-              />
+              <span
+                className={`px-1.5 py-0.5 rounded text-[8px] font-extrabold ${
+                  weather === 'hujan'
+                    ? 'bg-cyan-500/20 text-cyan-300'
+                    : 'bg-white/10 text-slate-300'
+                }`}
+              >
+                {weather === 'hujan' ? 'BASAH' : 'KERING'}
+              </span>
             </div>
 
             {/* 3 Tier Pills */}
@@ -537,7 +546,7 @@ export function RaceHUD() {
           </div>
 
           {/* Digital + Arc Speedometer */}
-          <div className="relative w-32 h-32 rounded-full bg-slate-950/85 border border-white/15 backdrop-blur-md shadow-2xl flex flex-col items-center justify-center">
+          <div className="relative w-32 h-32 rounded-full bg-slate-950/80 border border-white/15 ring-1 ring-inset ring-white/10 backdrop-blur-xl shadow-2xl flex flex-col items-center justify-center">
             <svg
               viewBox="0 0 112 112"
               className="absolute inset-0 w-full h-full rotate-[150deg]"
@@ -575,10 +584,10 @@ export function RaceHUD() {
             </svg>
 
             <div className="relative z-10 flex flex-col items-center mt-1">
-              <span className="text-3xl font-black text-white leading-none tabular-nums">
+              <span className="font-mono-num text-3xl font-extrabold text-white leading-none">
                 {Math.round(hud.speedKmh)}
               </span>
-              <span className="text-[10px] font-extrabold uppercase tracking-widest text-slate-400 mt-0.5">
+              <span className="font-racing text-[10px] font-extrabold uppercase tracking-widest text-slate-400 mt-0.5">
                 KM/H
               </span>
 
@@ -598,11 +607,49 @@ export function RaceHUD() {
       {phase === 'paused' && (
         <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-slate-950/70 backdrop-blur-md p-4">
           <div className="w-full max-w-sm rounded-3xl bg-slate-900/95 border border-amber-400/30 p-6 shadow-2xl">
-            <div className="text-center mb-5">
+            <div className="text-center mb-4">
               <span className="inline-block px-3 py-0.5 rounded-full bg-amber-400/15 text-amber-300 text-[11px] font-extrabold uppercase tracking-widest mb-2">
                 Balapan Dijeda
               </span>
-              <h2 className="text-2xl font-black text-white">ISTIRAHAT SEJENAK</h2>
+              <h2 className="font-racing text-2xl font-black text-white tracking-tight">
+                ISTIRAHAT SEJENAK
+              </h2>
+            </div>
+
+            {/* Live Audio Mixer Controls */}
+            <div className="mb-4 rounded-2xl bg-slate-950/70 border border-white/10 p-3.5 flex flex-col gap-2.5">
+              <div className="flex items-center justify-between text-[11px] font-bold text-slate-300">
+                <span>Volume Master & Mesin</span>
+                <span className="font-mono-num text-amber-300">{masterVol}%</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={masterVol}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setMasterVol(v);
+                  audioEngine.setMasterVolume(v / 100);
+                }}
+                className="w-full accent-amber-400 cursor-pointer h-1.5"
+              />
+              <div className="flex items-center justify-between text-[11px] font-bold text-slate-300 mt-1">
+                <span>Musik Gamelan BGM</span>
+                <span className="font-mono-num text-sky-300">{bgmVol}%</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={bgmVol}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setBgmVol(v);
+                  audioEngine.setBgmVolume((v / 100) * 0.6);
+                }}
+                className="w-full accent-sky-400 cursor-pointer h-1.5"
+              />
             </div>
 
             <div className="flex flex-col gap-2.5">
