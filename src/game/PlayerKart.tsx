@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { TRACKS, TrackId, VEHICLES } from '../types/game';
+import { TRACKS, TrackId, VEHICLES, VehicleId } from '../types/game';
 import { liveRaceData, useGameStore } from '../store/gameStore';
 import {
   findClosestOnTrack,
@@ -10,6 +10,34 @@ import {
 } from '../tracks/trackMath';
 import { FPPCockpit, VehicleModel } from './VehicleModel';
 import { audioEngine } from './AudioEngine';
+
+const VEHICLE_COLLISION_RADIUS: Record<VehicleId, number> = {
+  rxking: 1.1,
+  vespa: 1.1,
+  bajaj: 1.35,
+  kijang: 1.65,
+  angkot: 1.65,
+  truk_oleng: 1.95,
+};
+
+// Gear top-speed fractions of spec.physics.maxSpeed (5-speed standard, 6-speed for RX-King)
+const GEAR_TOP_RATIOS_5 = [0.24, 0.43, 0.65, 0.88, 1.22];
+const GEAR_TOP_RATIOS_6 = [0.21, 0.36, 0.53, 0.72, 0.92, 1.24];
+
+type ExtendedAudioEngine = typeof audioEngine & {
+  updateEngine: (
+    speedRatio: number,
+    isDrifting: boolean,
+    boostActive: boolean,
+    vehicleId: VehicleId,
+    rpmRatio?: number,
+    throttleLoad?: number,
+    gear?: number
+  ) => void;
+  playGearShift?: (upshift: boolean) => void;
+  playCollision?: (intensity: number) => void;
+};
+const extAudio = audioEngine as ExtendedAudioEngine;
 
 interface KeyState {
   gas: boolean;
@@ -60,6 +88,13 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
     rotY: 0,
     speed: 0,
     prevSpeed: 0,
+    gear: 1,
+    rpmRatio: 0.14,
+    shiftCutTimer: 0,
+    shiftCooldown: 0,
+    knockbackVx: 0,
+    knockbackVz: 0,
+    collisionSfxCooldown: 0,
     steer: 0,
     visualSteer: 0,
     visualYaw: 0,
@@ -74,6 +109,7 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
     airVelY: 0,
     isAirborne: false,
     isJumpAirtime: false,
+    landingStabilizeTimer: 0,
     squashY: 0,
     squashVel: 0,
     wheelSpin: 0,
@@ -121,6 +157,13 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
     p.rotY = start.rotationY;
     p.speed = 0;
     p.prevSpeed = 0;
+    p.gear = 1;
+    p.rpmRatio = 0.14;
+    p.shiftCutTimer = 0;
+    p.shiftCooldown = 0;
+    p.knockbackVx = 0;
+    p.knockbackVz = 0;
+    p.collisionSfxCooldown = 0;
     p.steer = 0;
     p.visualSteer = 0;
     p.visualYaw = 0;
@@ -135,6 +178,7 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
     p.airVelY = 0;
     p.isAirborne = false;
     p.isJumpAirtime = false;
+    p.landingStabilizeTimer = 0;
     p.squashY = 0;
     p.squashVel = 0;
     p.wheelSpin = 0;
@@ -274,17 +318,32 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
     const keys = keysRef.current;
 
     if (phase === 'paused' || phase === 'menu') {
-      audioEngine.updateEngine(0, false, false, selectedVehicle);
+      extAudio.updateEngine(0, false, false, selectedVehicle, 0.14, 0, 1);
       return;
     }
 
     if (phase === 'countdown') {
-      // Allow revving engine during countdown
-      const rev = keys.gas ? 0.42 : 0.06;
-      audioEngine.updateEngine(rev, false, false, selectedVehicle);
+      // Allow revving engine on the starting grid during countdown
+      const targetRev = keys.gas ? 0.72 : 0.14;
+      p.rpmRatio = THREE.MathUtils.lerp(p.rpmRatio, targetRev, Math.min(1, dt * 10));
+      p.gear = 1;
+      extAudio.updateEngine(
+        keys.gas ? 0.35 : 0.04,
+        false,
+        false,
+        selectedVehicle,
+        p.rpmRatio,
+        keys.gas ? 0.85 : 0.1,
+        1
+      );
       if (groupRef.current) {
         groupRef.current.position.set(p.x, p.y, p.z);
         groupRef.current.rotation.set(0, p.rotY, 0);
+      }
+      p.hudTimer += dt;
+      if (p.hudTimer >= 0.05) {
+        p.hudTimer = 0;
+        useGameStore.getState().updateHud({ rpmRatio: p.rpmRatio, gear: 1 });
       }
       return;
     }
@@ -299,6 +358,7 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
       p.y = THREE.MathUtils.lerp(p.y, closest.surfaceY, Math.min(1, dt * 12));
       p.bankAngle = THREE.MathUtils.lerp(p.bankAngle, closest.bankAngle, Math.min(1, dt * 10));
       p.wheelSpin += p.speed * dt * 2.5;
+      p.rpmRatio = THREE.MathUtils.lerp(p.rpmRatio, 0.14, Math.min(1, dt * 4));
       if (groupRef.current) {
         groupRef.current.position.set(p.x, p.y, p.z);
         groupRef.current.rotation.set(0, p.rotY, p.bankAngle, 'YXZ');
@@ -312,7 +372,7 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
       liveRaceData.playerSlipIntensity = 0;
       liveRaceData.playerBraking = false;
       liveRaceData.playerAirborne = false;
-      audioEngine.updateEngine(0.05, false, false, selectedVehicle);
+      extAudio.updateEngine(0.05, false, false, selectedVehicle, p.rpmRatio, 0.08, p.gear);
       return;
     }
 
@@ -367,10 +427,17 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
       p.z = c.point.z;
       p.rotY = Math.atan2(c.tangent.x, c.tangent.z);
       p.speed = 0;
+      p.gear = 1;
+      p.rpmRatio = 0.14;
+      p.shiftCutTimer = 0;
+      p.shiftCooldown = 0;
+      p.knockbackVx = 0;
+      p.knockbackVz = 0;
       p.hopY = 0;
       p.airVelY = 0;
       p.isAirborne = false;
       p.isJumpAirtime = false;
+      p.landingStabilizeTimer = 0;
       p.squashY = 0;
       p.squashVel = 0;
       p.isDrifting = false;
@@ -387,6 +454,10 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
     if (p.boostTimer > 0) p.boostTimer = Math.max(0, p.boostTimer - dt);
     if (p.boostPadCooldown > 0) p.boostPadCooldown = Math.max(0, p.boostPadCooldown - dt);
     if (p.invincibleTimer > 0) p.invincibleTimer = Math.max(0, p.invincibleTimer - dt);
+    if (p.shiftCutTimer > 0) p.shiftCutTimer = Math.max(0, p.shiftCutTimer - dt);
+    if (p.shiftCooldown > 0) p.shiftCooldown = Math.max(0, p.shiftCooldown - dt);
+    if (p.collisionSfxCooldown > 0) p.collisionSfxCooldown = Math.max(0, p.collisionSfxCooldown - dt);
+    if (p.landingStabilizeTimer > 0) p.landingStabilizeTimer = Math.max(0, p.landingStabilizeTimer - dt);
 
     const isStunned = p.stunTimer > 0;
     if (isStunned) {
@@ -398,9 +469,14 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
       p.stunSpin = 0;
     }
 
-    // Steering input (+1 = left, -1 = right)
+    // Progressive steering inertia (+1 = left, -1 = right): ~10/s turn-in, ~14/s crisp return-to-center
     const rawSteer = (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
-    p.steer = THREE.MathUtils.lerp(p.steer, isStunned ? 0 : rawSteer, Math.min(1, dt * 11));
+    const steerLerpRate = rawSteer === 0 || isStunned ? 14 : 10;
+    p.steer = THREE.MathUtils.lerp(
+      p.steer,
+      isStunned ? 0 : rawSteer,
+      Math.min(1, dt * steerLerpRate)
+    );
 
     // Hop & Drift logic
     const hopJustPressed = keys.hop && !prevHopPressedRef.current;
@@ -418,6 +494,9 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
         p.hopY = 0;
         const impactVel = -p.airVelY;
         p.airVelY = 0;
+        // Planted touchdown: damp lateral slip immediately so landing never snap-spins
+        p.slipAngle *= 0.25;
+        p.landingStabilizeTimer = p.isJumpAirtime ? 0.32 : 0.18;
         if (p.isJumpAirtime) {
           p.boostTimer = Math.max(p.boostTimer, 0.75);
           p.squashY = -0.22;
@@ -433,6 +512,8 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
       }
     }
 
+    const isInAir = p.isAirborne || p.hopY > 0.25;
+
     // Damped spring-back for landing suspension squash
     if (p.squashY !== 0 || p.squashVel !== 0) {
       const squashForce = -p.squashY * 140 - p.squashVel * 14;
@@ -444,14 +525,15 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
       }
     }
 
-    if (!isStunned && !p.isAirborne && keys.hop && p.speed > 13) {
+    // Lock out drift initiation & tightening while airborne
+    if (!isStunned && !isInAir && keys.hop && p.speed > 13) {
       if (!p.isDrifting && Math.abs(rawSteer) > 0) {
         p.isDrifting = true;
         p.driftDir = rawSteer > 0 ? 1 : -1;
         p.driftCharge = 0;
         p.driftLevel = 0;
       }
-    } else if (p.isDrifting) {
+    } else if (p.isDrifting && !isInAir) {
       // Release drift -> trigger Mini-Turbo!
       if (p.driftLevel === 1 || p.driftLevel === 2 || p.driftLevel === 3) {
         const durations: Record<1 | 2 | 3, number> = { 1: 0.65, 2: 1.3, 3: 2.1 };
@@ -470,8 +552,8 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
       p.driftLevel = 0;
     }
 
-    // Charge drift while actively drifting
-    if (p.isDrifting) {
+    // Charge drift only while actively drifting on the ground
+    if (p.isDrifting && !isInAir) {
       const steerAlign = rawSteer === p.driftDir ? 1.35 : rawSteer === 0 ? 0.85 : 0.45;
       p.driftCharge += dt * steerAlign * spec.physics.driftGrip;
       if (p.driftCharge >= 2.6) p.driftLevel = 3;
@@ -497,23 +579,78 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
     const speedFrac = THREE.MathUtils.clamp(
       Math.max(0, p.speed) / Math.max(1, spec.physics.maxSpeed),
       0,
-      1
+      1.35
     );
-    // Punchy 1.65x launch torque below 50% top speed, tapering smoothly to 1.0x
+
+    // ================= MULTI-GEAR TRANSMISSION & RPM PHYSICS =================
+    const gearRatios = selectedVehicle === 'rxking' ? GEAR_TOP_RATIOS_6 : GEAR_TOP_RATIOS_5;
+    const maxGears = gearRatios.length;
+    p.gear = THREE.MathUtils.clamp(p.gear, 1, maxGears);
+
+    if (p.speed < -0.5) {
+      // Reversing stays in gear 1
+      p.gear = 1;
+      const revRpm = THREE.MathUtils.clamp(0.14 + (Math.abs(p.speed) / 14) * 0.52, 0.14, 0.75);
+      p.rpmRatio = THREE.MathUtils.lerp(p.rpmRatio, revRpm, Math.min(1, dt * 14));
+    } else {
+      const currentGearTop = gearRatios[p.gear - 1];
+      const targetRpm = THREE.MathUtils.clamp(
+        0.14 + (speedFrac / currentGearTop) * 0.86,
+        0.14,
+        1.0
+      );
+      const rpmRate = keys.gas || boostActive ? 24 : 16;
+      p.rpmRatio = THREE.MathUtils.lerp(p.rpmRatio, targetRpm, Math.min(1, dt * rpmRate));
+
+      // Tight, sensitive sequential upshift / downshift with crisp RPM snap & cooldown
+      if (p.shiftCooldown <= 0 && !isStunned) {
+        const downshiftThreshold = keys.brake ? 0.58 : 0.46;
+        if (p.rpmRatio > 0.87 && p.gear < maxGears && (keys.gas || boostActive)) {
+          p.gear += 1;
+          p.shiftCutTimer = 0.06; // 60ms crisp shift-cut torque dip
+          p.shiftCooldown = 0.11;
+          p.rpmRatio = 0.56;
+          extAudio.playGearShift?.(true);
+        } else if (p.rpmRatio < downshiftThreshold && p.gear > 1) {
+          p.gear -= 1;
+          p.shiftCooldown = 0.11;
+          p.rpmRatio = 0.74; // Aggressive rev-match blip on downshift
+          extAudio.playGearShift?.(false);
+        }
+      }
+    }
+
+    // Power-band torque: punchier in the meat of the powerband (0.55..0.92 RPM)
+    let powerBandTorque = 1.0;
+    if (p.rpmRatio >= 0.55 && p.rpmRatio <= 0.92) {
+      const bandMid = 0.735;
+      const distFromPeak = Math.abs(p.rpmRatio - bandMid) / 0.185;
+      powerBandTorque = THREE.MathUtils.lerp(1.16, 1.04, distFromPeak);
+    } else if (p.rpmRatio < 0.45) {
+      powerBandTorque = THREE.MathUtils.lerp(0.92, 1.0, THREE.MathUtils.clamp((p.rpmRatio - 0.14) / 0.31, 0, 1));
+    }
+    const shiftCutFactor = p.shiftCutTimer > 0 ? 0.22 : 1.0;
+
+    // Punchy 1.55x launch torque in lower speeds, multiplied by powerband & shift-cut
     const launchTorque =
-      speedFrac < 0.5 ? THREE.MathUtils.lerp(1.65, 1.0, speedFrac / 0.5) : 1.0;
+      speedFrac < 0.5 ? THREE.MathUtils.lerp(1.55, 1.0, speedFrac / 0.5) : 1.0;
 
     if (isStunned) {
       p.speed = THREE.MathUtils.lerp(p.speed, 0, Math.min(1, dt * 4.5));
     } else if (boostActive) {
-      // Strong arcade turbo push
-      p.speed = Math.min(targetMax, p.speed + (spec.physics.acceleration * 1.9 + 22) * dt);
+      // Strong arcade turbo push (respects brief shift-cut feel)
+      const boostCut = p.shiftCutTimer > 0 ? 0.55 : 1.0;
+      p.speed = Math.min(
+        targetMax,
+        p.speed + (spec.physics.acceleration * 1.9 + 22) * boostCut * dt
+      );
     } else if (keys.gas) {
-      const accel = mudPenalty
+      const baseAccel = mudPenalty
         ? spec.physics.acceleration * 0.55
         : offRoadPenalty
         ? spec.physics.acceleration * 0.6
-        : spec.physics.acceleration * launchTorque;
+        : spec.physics.acceleration * launchTorque * powerBandTorque;
+      const accel = baseAccel * shiftCutFactor;
       if (p.speed < targetMax) {
         p.speed = Math.min(targetMax, p.speed + accel * dt);
       } else {
@@ -542,35 +679,73 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
     let yawRate = 0;
 
     if (!isStunned && speedFactor > 0.02) {
-      if (p.isDrifting && p.driftDir !== 0) {
+      if (isInAir) {
+        // Airborne steering lock: 0.10x tiny mid-air trim ONLY (carry momentum cleanly along launch heading!)
+        yawRate = p.steer * spec.physics.handling * 0.10 * speedFactor * reverseSign;
+        p.rotY += yawRate * dt;
+      } else if (p.isDrifting && p.driftDir !== 0) {
         // Counter-steer: steering opposite to driftDir smoothly widens/holds arc; into driftDir tightens apex
         const isCounterSteering = rawSteer === -p.driftDir;
         const adjust = rawSteer === p.driftDir ? 1.42 : isCounterSteering ? 0.32 : 0.88;
         const wetGripScale = isWet ? 0.92 : 1.0;
-        yawRate = p.driftDir * spec.physics.handling * 0.92 * adjust * spec.physics.driftGrip * wetGripScale;
+        yawRate =
+          p.driftDir *
+          spec.physics.handling *
+          0.92 *
+          adjust *
+          spec.physics.driftGrip *
+          wetGripScale;
         p.rotY += yawRate * dt;
       } else {
-        const turnRate = spec.physics.handling * (1.0 - Math.min(0.22, p.speed / 120));
+        // Progressive high-speed steering stability curve (1.0 low/mid -> 0.68 near top speed)
+        const highSpeedStability =
+          speedFrac <= 0.45
+            ? 1.0
+            : THREE.MathUtils.lerp(
+                1.0,
+                0.68,
+                THREE.MathUtils.clamp((speedFrac - 0.45) / 0.55, 0, 1)
+              );
+        const turnRate = spec.physics.handling * highSpeedStability;
         yawRate = p.steer * turnRate * speedFactor * reverseSign;
         p.rotY += yawRate * dt;
       }
     }
 
-    // Tire Slip model (lateral slip angle between heading & velocity, slicker in rain)
+    // Tire Slip model (lateral slip angle between heading & velocity, slicker in rain, locked/damped in air & landing)
     const wetSlipBoost = isWet ? 1.48 : 1.0;
     let targetSlip = 0;
-    if (p.isDrifting && p.driftDir !== 0) {
+    if (isInAir) {
+      targetSlip = 0;
+    } else if (p.isDrifting && p.driftDir !== 0) {
       const counterMod = rawSteer === -p.driftDir ? 1.18 : 0.95;
       targetSlip = p.driftDir * 0.34 * wetSlipBoost * counterMod;
     } else if (Math.abs(yawRate) > 0.5 && p.speed > 18) {
-      targetSlip = Math.sign(yawRate) * THREE.MathUtils.clamp((Math.abs(yawRate) * p.speed) / 180, 0, 0.24) * wetSlipBoost;
+      targetSlip =
+        Math.sign(yawRate) *
+        THREE.MathUtils.clamp((Math.abs(yawRate) * p.speed) / 180, 0, 0.24) *
+        wetSlipBoost;
     }
-    p.slipAngle = THREE.MathUtils.lerp(p.slipAngle, targetSlip, Math.min(1, dt * (isWet ? 6.5 : 9.5)));
-    p.slipIntensity = THREE.MathUtils.clamp(
-      (Math.abs(p.slipAngle) - 0.08) * 3.2 + (p.isDrifting ? 0.35 : 0) + (isWet && p.speed > 20 ? 0.18 : 0),
-      0,
-      1
-    );
+    if (p.landingStabilizeTimer > 0) {
+      targetSlip *= 0.35;
+    }
+    const slipLerpRate = isInAir
+      ? 12
+      : p.landingStabilizeTimer > 0
+      ? 16
+      : isWet
+      ? 6.5
+      : 9.5;
+    p.slipAngle = THREE.MathUtils.lerp(p.slipAngle, targetSlip, Math.min(1, dt * slipLerpRate));
+    p.slipIntensity = isInAir
+      ? 0
+      : THREE.MathUtils.clamp(
+          (Math.abs(p.slipAngle) - 0.08) * 3.2 +
+            (p.isDrifting ? 0.35 : 0) +
+            (isWet && p.speed > 20 ? 0.18 : 0),
+          0,
+          1
+        );
 
     // Visual front wheel steer (includes authentic counter-steer into the slide!)
     const targetVisualSteer =
@@ -596,70 +771,258 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
       vz += fx * slide;
     }
 
-    p.x += vx * dt;
-    p.z += vz * dt;
+    // Integrate heading + lateral tire slip + damped collision knockback
+    p.x += (vx + p.knockbackVx) * dt;
+    p.z += (vz + p.knockbackVz) * dt;
+    const kbDecay = Math.exp(-8.5 * dt);
+    p.knockbackVx *= kbDecay;
+    p.knockbackVz *= kbDecay;
+    if (Math.abs(p.knockbackVx) < 0.05) p.knockbackVx = 0;
+    if (Math.abs(p.knockbackVz) < 0.05) p.knockbackVz = 0;
 
     // Project onto track for elevation, slope, wall containment, boost pads, laps
-    const closest = findClosestOnTrack(track, p.x, p.z, p.hintIndex);
+    let closest = findClosestOnTrack(track, p.x, p.z, p.hintIndex);
     p.hintIndex = closest.sampleIndex;
 
-    // Wall containment with smooth bounce & alignment
-    if (closest.beyondWall) {
+    // Solid Guardrail Containment & Realistic Wall Bounce Physics
+    const playerRadius = VEHICLE_COLLISION_RADIUS[selectedVehicle];
+    const maxLat = Math.max(2, track.wallOffset - playerRadius - 0.35);
+
+    if (Math.abs(closest.lateralOffset) > maxLat) {
       const sign = Math.sign(closest.lateralOffset) || 1;
-      const clampedLat = sign * (track.wallOffset - 0.18);
+      const clampedLat = sign * maxLat;
       p.x = closest.point.x + closest.right.x * clampedLat;
       p.z = closest.point.z + closest.right.z * clampedLat;
-      p.speed *= 0.84;
 
-      // Gently nudge heading back toward track tangent so scraping walls feels smooth
       const tangentYaw = Math.atan2(closest.tangent.x, closest.tangent.z);
       let diff = tangentYaw - p.rotY;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      p.rotY += diff * Math.min(1, dt * 4.5);
+
+      const absAngle = Math.abs(diff);
+      const speedMag = Math.abs(p.speed);
+
+      // Genuine inward normal bounce impulse scaled by impact angle and speed
+      const bounceForce = THREE.MathUtils.clamp(
+        (3.5 + speedMag * 0.34) * (0.28 + absAngle * 0.95),
+        2.2,
+        18.0
+      );
+      const outwardKb =
+        p.knockbackVx * closest.right.x * sign + p.knockbackVz * closest.right.z * sign;
+      if (outwardKb > 0) {
+        p.knockbackVx -= closest.right.x * sign * outwardKb;
+        p.knockbackVz -= closest.right.z * sign * outwardKb;
+      }
+      const inwardKb = -(
+        p.knockbackVx * closest.right.x * sign +
+        p.knockbackVz * closest.right.z * sign
+      );
+      if (inwardKb < bounceForce) {
+        const addBounce = bounceForce - inwardKb;
+        p.knockbackVx -= closest.right.x * sign * addBounce;
+        p.knockbackVz -= closest.right.z * sign * addBounce;
+      }
+
+      if (absAngle > 0.55) {
+        // Steep wall hit: scrub speed realistically and turn nose smoothly back along track tangent
+        p.speed *= 0.65;
+        p.slipAngle *= 0.35;
+        p.rotY += diff * Math.min(1, dt * 11);
+      } else {
+        // Shallow graze: slide smoothly along guardrail with mild scrub
+        const grazeScrub = THREE.MathUtils.clamp(
+          1 - (0.03 + absAngle * 0.12) * Math.min(1, dt * 18),
+          0.92,
+          0.985
+        );
+        p.speed *= grazeScrub;
+        p.slipAngle *= 0.65;
+        p.rotY += diff * Math.min(1, dt * 7.5);
+      }
+
+      const wallImpact = THREE.MathUtils.clamp(
+        (speedMag / 40) * (absAngle > 0.55 ? 0.45 + absAngle * 0.5 : 0.16 + absAngle * 0.45),
+        0.14,
+        0.75
+      );
+      liveRaceData.collisionShake = Math.max(liveRaceData.collisionShake, wallImpact);
+      if (speedMag > 8) {
+        liveRaceData.lastCollisionPos = {
+          x: p.x + closest.right.x * sign * (playerRadius * 0.85),
+          y: p.y + 0.65,
+          z: p.z + closest.right.z * sign * (playerRadius * 0.85),
+          time: performance.now(),
+        };
+      }
+      if (wallImpact > 0.18 && p.collisionSfxCooldown <= 0) {
+        extAudio.playCollision?.(Math.min(1, wallImpact * 0.85));
+        p.collisionSfxCooldown = 0.25;
+      }
     }
 
-    // Kart-to-Kart bump collision against AI racers
+    // ================= SOLID TWO-WAY VEHICLE-TO-VEHICLE COLLISION =================
     const playerWeight = spec.physics.weight;
+    let collidedThisFrame = false;
+
     for (const r of Object.values(liveRaceData.racers)) {
       if (r.isPlayer) continue;
       const dx = p.x - r.x;
       const dz = p.z - r.z;
       const distSq = dx * dx + dz * dz;
-      const minDist = 2.15;
-      if (distSq > 0.0001 && distSq < minDist * minDist) {
+      const otherRadius = VEHICLE_COLLISION_RADIUS[r.vehicleId] ?? 1.5;
+      const minDist = playerRadius + otherRadius;
+
+      if (distSq < minDist * minDist) {
         const dist = Math.sqrt(distSq);
+        const nx = dist > 0.0001 ? dx / dist : closest.right.x;
+        const nz = dist > 0.0001 ? dz / dist : closest.right.z;
         const overlap = minDist - dist;
-        const nx = dx / dist;
-        const nz = dz / dist;
+
+        const aiVx = Math.sin(r.rotationY) * r.speed;
+        const aiVz = Math.cos(r.rotationY) * r.speed;
+        const relVx = vx - aiVx;
+        const relVz = vz - aiVz;
+        const closingSpeed = -(relVx * nx + relVz * nz);
+        const impactVel = Math.max(closingSpeed, overlap * 10);
+
+        // Direction from Player toward AI projected onto track axes
+        const aiLatDir = -nx * closest.right.x + -nz * closest.right.z;
+        const aiFwdDir = -nx * closest.tangent.x + -nz * closest.tangent.z;
 
         if (invincibleActive) {
           liveRaceData.aiStuns[r.id] = Math.max(liveRaceData.aiStuns[r.id] ?? 0, 1.8);
+          const prevImp = liveRaceData.aiImpulses[r.id];
+          liveRaceData.aiImpulses[r.id] = {
+            lat: (prevImp?.lat ?? 0) + (aiLatDir >= 0 ? 1 : -1) * 6.5,
+            speedDelta: (prevImp?.speedDelta ?? 0) - 10,
+          };
+          const impactStrength = THREE.MathUtils.clamp(0.55 + impactVel * 0.03, 0.55, 1.0);
+          liveRaceData.collisionShake = Math.max(liveRaceData.collisionShake, impactStrength);
+          liveRaceData.lastCollisionPos = {
+            x: (p.x + r.x) * 0.5,
+            y: p.y + 0.8,
+            z: (p.z + r.z) * 0.5,
+            time: performance.now(),
+          };
+          if (p.collisionSfxCooldown <= 0) {
+            extAudio.playCollision?.(impactStrength);
+            p.collisionSfxCooldown = 0.25;
+          }
+          continue;
+        }
+
+        const otherWeight = VEHICLES[r.vehicleId]?.physics.weight ?? 1.0;
+        const totalWeight = playerWeight + otherWeight;
+        const playerShare = otherWeight / totalWeight;
+        const aiShare = playerWeight / totalWeight;
+
+        // 1. Hard positional separation (zero clipping/overlapping)
+        const sepBoost = Math.min(1.0, playerShare + 0.22);
+        p.x += nx * overlap * sepBoost;
+        p.z += nz * overlap * sepBoost;
+        collidedThisFrame = true;
+
+        // 2. Elastic momentum transfer (restitution e = 0.52)
+        const restitution = 0.52;
+        const impulseMag = (1 + restitution) * impactVel;
+
+        // Lateral knockback recoil on player
+        const playerKb = Math.min(16, impulseMag * playerShare * 0.55);
+        p.knockbackVx += nx * playerKb;
+        p.knockbackVz += nz * playerKb;
+
+        // Longitudinal speed exchange based on contact angle vs player heading
+        const normalDotFwd = nx * fx + nz * fz;
+        const normalDotRight = nx * -fz + nz * fx;
+        if (normalDotFwd < -0.22) {
+          // Player hit AI from behind -> player loses momentum
+          p.speed = Math.max(
+            2,
+            p.speed + normalDotFwd * Math.max(4, impactVel) * playerShare * 0.62
+          );
+        } else if (normalDotFwd > 0.22) {
+          // AI bumped player from behind -> small forward shove
+          p.speed = Math.min(
+            targetMax + 4,
+            p.speed + normalDotFwd * Math.max(2, impactVel) * playerShare * 0.32
+          );
         } else {
-          const otherWeight = VEHICLES[r.vehicleId]?.physics.weight ?? 1.0;
-          const pushRatio = otherWeight / (playerWeight + otherWeight);
-          p.x += nx * overlap * pushRatio * 1.15;
-          p.z += nz * overlap * pushRatio * 1.15;
-          p.speed *= 0.95;
+          // Side-to-side body rub -> slight speed scrub & tactile yaw jolt
+          p.speed *= 1 - 0.055 * playerShare;
+          p.rotY += normalDotRight * Math.min(0.12, (impactVel * 0.008 + overlap * 0.04) * playerShare);
+        }
+
+        // 3. Two-way knockback impulse written to AI so AI physically recoils!
+        const latSign = Math.abs(aiLatDir) > 0.12 ? Math.sign(aiLatDir) : aiLatDir >= 0 ? 1 : -1;
+        const latImpulse =
+          latSign * Math.max(2.6, overlap * 3.2 + impactVel * 0.42) * (0.65 + aiShare * 0.75);
+        const speedDelta =
+          (aiFwdDir * Math.max(3, impactVel) * 0.48 - Math.abs(aiLatDir) * 3.2) * aiShare;
+        const prevImp = liveRaceData.aiImpulses[r.id];
+        liveRaceData.aiImpulses[r.id] = {
+          lat: (prevImp?.lat ?? 0) + latImpulse,
+          speedDelta: (prevImp?.speedDelta ?? 0) + speedDelta,
+        };
+
+        // 4. Camera impact shake + collision SFX (0.25s cooldown)
+        const impactStrength = THREE.MathUtils.clamp(
+          impactVel / 17 + overlap * 0.38,
+          0.22,
+          1.0
+        );
+        liveRaceData.collisionShake = Math.max(
+          liveRaceData.collisionShake,
+          Math.min(1, impactStrength)
+        );
+        liveRaceData.lastCollisionPos = {
+          x: (p.x + r.x) * 0.5,
+          y: p.y + 0.8,
+          z: (p.z + r.z) * 0.5,
+          time: performance.now(),
+        };
+        if (p.collisionSfxCooldown <= 0) {
+          extAudio.playCollision?.(impactStrength);
+          p.collisionSfxCooldown = 0.25;
         }
       }
     }
 
-    // Smooth banked elevation, slope pitch, airtime pitch & Weight Transfer
-    p.y = THREE.MathUtils.lerp(p.y, closest.surfaceY, Math.min(1, dt * 16));
+    // Re-clamp inside track walls if a kart-to-kart push nudged player past the barrier
+    if (collidedThisFrame) {
+      closest = findClosestOnTrack(track, p.x, p.z, p.hintIndex);
+      p.hintIndex = closest.sampleIndex;
+      if (Math.abs(closest.lateralOffset) > maxLat) {
+        const sign = Math.sign(closest.lateralOffset) || 1;
+        const clampedLat = sign * maxLat;
+        p.x = closest.point.x + closest.right.x * clampedLat;
+        p.z = closest.point.z + closest.right.z * clampedLat;
+        const outwardKb =
+          p.knockbackVx * closest.right.x * sign + p.knockbackVz * closest.right.z * sign;
+        if (outwardKb > 0) {
+          p.knockbackVx -= closest.right.x * sign * (outwardKb + 2.5);
+          p.knockbackVz -= closest.right.z * sign * (outwardKb + 2.5);
+        }
+      }
+    }
+
+    // Smooth banked elevation (matching +0.06 elevated asphalt ribbon, NEVER sinking below rising slopes!)
+    const roadTopY = closest.surfaceY + 0.08;
+    const lerpedY = THREE.MathUtils.lerp(p.y, roadTopY, Math.min(1, dt * 24));
+    p.y = Math.max(roadTopY, lerpedY);
     p.bankAngle = THREE.MathUtils.lerp(p.bankAngle, closest.bankAngle, Math.min(1, dt * 10));
     const headingDotTangent = fx * closest.tangent.x + fz * closest.tangent.z;
     const slopePitch = -closest.tangent.y * headingDotTangent * 0.85;
 
     const longAccel = (p.speed - p.prevSpeed) / Math.max(dt, 0.001);
     p.prevSpeed = p.speed;
-    // Negative pitch = nose up (squat back on accel/boost or jump ascent); Positive pitch = nose down
+    // Controlled realistic weight transfer pitch (subtle squat on accel/boost, gentle dive on brake)
     const targetWeightPitch = THREE.MathUtils.clamp(
-      -longAccel * 0.0022 - (boostActive ? 0.055 : 0),
-      -0.11,
-      0.095
+      -longAccel * 0.001 - (boostActive ? 0.028 : 0),
+      -0.048,
+      0.042
     );
-    p.weightPitch = THREE.MathUtils.lerp(p.weightPitch, targetWeightPitch, Math.min(1, dt * 8));
+    p.weightPitch = THREE.MathUtils.lerp(p.weightPitch, targetWeightPitch, Math.min(1, dt * 9));
     const airPitch = p.isAirborne || p.hopY > 0.2
       ? THREE.MathUtils.clamp(-p.airVelY * 0.036, -0.38, 0.22)
       : 0;
@@ -806,20 +1169,32 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
       invincibleTimer: p.invincibleTimer,
     };
 
-    // Audio engine synthesis update
+    // Audio engine synthesis update (driven by live transmission RPM, throttle load & gear)
     const speedRatio = THREE.MathUtils.clamp(Math.abs(p.speed) / spec.physics.maxSpeed, 0, 1.4);
-    audioEngine.updateEngine(speedRatio, p.isDrifting, boostActive, selectedVehicle);
+    const throttleLoad = isStunned
+      ? 0.08
+      : boostActive
+      ? 1.0
+      : keys.gas
+      ? p.shiftCutTimer > 0
+        ? 0.22
+        : 1.0
+      : 0.12;
+    extAudio.updateEngine(
+      speedRatio,
+      p.isDrifting,
+      boostActive,
+      selectedVehicle,
+      p.rpmRatio,
+      throttleLoad,
+      p.gear
+    );
 
     // Sync lightweight visual props at ~30Hz
     p.visualTimer += dt;
     if (p.visualTimer >= 0.033) {
       p.visualTimer = 0;
       const speedKmh = Math.round(Math.abs(p.speed) * 3.4);
-      const rpmRatio = THREE.MathUtils.clamp(
-        0.15 + (Math.abs(p.speed) / (spec.physics.maxSpeed * 1.15)) * 0.85,
-        0,
-        1
-      );
       setVisual({
         steerAngle: p.visualSteer,
         wheelSpin: p.wheelSpin,
@@ -829,7 +1204,7 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
         invincible: invincibleActive,
         stunSpin: p.stunSpin,
         speedKmh,
-        rpmRatio,
+        rpmRatio: p.rpmRatio,
         slipIntensity: p.slipIntensity,
       });
     }
@@ -840,15 +1215,11 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
       p.hudTimer = 0;
       const speedKmh = Math.round(Math.abs(p.speed) * 3.4);
       const maxSpeedKmh = Math.round(spec.physics.maxSpeed * 3.4);
-      const rpmRatio = THREE.MathUtils.clamp(
-        0.12 + (Math.abs(p.speed) / (spec.physics.maxSpeed * 1.15)) * 0.88,
-        0,
-        1
-      );
       useGameStore.getState().updateHud({
         speedKmh,
         maxSpeedKmh,
-        rpmRatio,
+        rpmRatio: p.rpmRatio,
+        gear: p.gear,
         steerInput: p.steer,
         isDrifting: p.isDrifting,
         driftLevel: p.driftLevel,

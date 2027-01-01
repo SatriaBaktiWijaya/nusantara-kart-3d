@@ -19,6 +19,7 @@ export interface PlayerHudState {
   speedKmh: number;
   maxSpeedKmh: number;
   rpmRatio: number;         // 0..1
+  gear: number;             // 1..6 live transmission gear
   steerInput: number;       // -1..1
   isDrifting: boolean;
   driftLevel: 0 | 1 | 2 | 3; // 0 none, 1 blue, 2 orange, 3 purple
@@ -99,6 +100,7 @@ const initialHud = (trackId: TrackId): PlayerHudState => ({
   speedKmh: 0,
   maxSpeedKmh: 160,
   rpmRatio: 0,
+  gear: 1,
   steerInput: 0,
   isDrifting: false,
   driftLevel: 0,
@@ -208,7 +210,10 @@ export const liveRaceData = {
   pendingJump: 0,
   pendingBump: 0,
   inMud: false,
+  collisionShake: 0,
+  lastCollisionPos: null as { x: number; y: number; z: number; time: number } | null,
   aiStuns: {} as Record<string, number>,
+  aiImpulses: {} as Record<string, { lat: number; speedDelta: number }>,
 };
 
 export const useGameStore = create<GameState>((set, get) => ({
@@ -274,12 +279,15 @@ export const useGameStore = create<GameState>((set, get) => ({
     liveRaceData.pendingBoost = 0;
     liveRaceData.pendingStun = 0;
     liveRaceData.pendingInvincible = 0;
+    liveRaceData.collisionShake = 0;
+    liveRaceData.lastCollisionPos = null;
     liveRaceData.aiStuns = {};
+    liveRaceData.aiImpulses = {};
     liveRaceData.resetRequested = false;
     liveRaceData.useItemRequested = false;
 
     set({
-      phase: 'countdown',
+      phase: 'loading',
       countdownValue: 3,
       raceId: raceId + 1,
       hud: initialHud(selectedTrack),

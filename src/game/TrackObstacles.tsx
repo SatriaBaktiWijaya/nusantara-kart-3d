@@ -241,7 +241,7 @@ function buildRampWedgeBodyGeometry(
 ): THREE.BufferGeometry {
   const hw = width * 0.5;
   const hl = length * 0.5;
-  const y0 = 0.02;
+  const y0 = 0.0;
 
   // 6 vertices of the triangular prism wedge
   const vFL = [-hw, y0, hl]; // front-left (entry)
@@ -336,10 +336,11 @@ export const TrackObstacles: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
       const frame = sampleBankedFrame(track, r.t);
       const pos = frame.point
         .clone()
-        .addScaledVector(frame.right, r.lateralOffset * halfW);
+        .addScaledVector(frame.right, r.lateralOffset * halfW)
+        .addScaledVector(frame.up, 0.08);
       const height = 1.12;
-      const deckSlopeLen = Math.hypot(r.length, height - 0.02);
-      const deckAngle = Math.atan2(height - 0.02, r.length);
+      const deckSlopeLen = Math.hypot(r.length, height);
+      const deckAngle = Math.atan2(height, r.length);
       return {
         id: r.id,
         width: r.width,
@@ -369,7 +370,7 @@ export const TrackObstacles: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
         bumpList.push({
           id: obs.id,
           width: track.roadWidth - 0.55,
-          position: pos.clone().addScaledVector(frame.up, 0.02),
+          position: pos.clone().addScaledVector(frame.up, 0.08),
           quaternion: frame.quaternion,
           right: frame.right,
           tangent: frame.tangent,
@@ -377,11 +378,11 @@ export const TrackObstacles: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
       } else if (obs.type === 'cone_barikade') {
         coneList.push({
           id: obs.id,
-          basePos: pos.clone().addScaledVector(frame.up, 0.02),
+          basePos: pos.clone().addScaledVector(frame.up, 0.08),
           baseQuat: frame.quaternion.clone(),
           hit: false,
           timer: 0,
-          pos: pos.clone().addScaledVector(frame.up, 0.02),
+          pos: pos.clone().addScaledVector(frame.up, 0.08),
           vel: new THREE.Vector3(),
           rot: new THREE.Euler(),
           angVel: new THREE.Vector3(),
@@ -389,7 +390,7 @@ export const TrackObstacles: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
       } else if (obs.type === 'lumpur') {
         mudList.push({
           id: obs.id,
-          position: pos.clone().addScaledVector(frame.up, 0.045),
+          position: pos.clone().addScaledVector(frame.up, 0.085),
           quaternion: frame.quaternion,
           right: frame.right,
           tangent: frame.tangent,
@@ -580,7 +581,7 @@ export const TrackObstacles: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
           c.pos.y += c.vel.y * dt;
           c.pos.z += c.vel.z * dt;
 
-          const floorY = c.basePos.y - 0.08;
+          const floorY = c.basePos.y - 0.02;
           if (c.pos.y < floorY) {
             c.pos.y = floorY;
             c.vel.y = Math.abs(c.vel.y) * 0.35;
@@ -640,7 +641,7 @@ export const TrackObstacles: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
 
           {/* Sloped glowing neon chevron launch deck */}
           <mesh
-            position={[0, (r.height + 0.02) * 0.5 + 0.015, 0]}
+            position={[0, r.height * 0.5 + 0.015, 0]}
             rotation={[-Math.PI / 2 + r.deckAngle, 0, 0]}
             receiveShadow
           >
@@ -660,7 +661,7 @@ export const TrackObstacles: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
           {([-1, 1] as const).map((side) => (
             <mesh
               key={side}
-              position={[side * (r.width * 0.5 + 0.04), (r.height + 0.02) * 0.5 + 0.05, 0]}
+              position={[side * (r.width * 0.5 + 0.04), r.height * 0.5 + 0.05, 0]}
               rotation={[r.deckAngle, 0, 0]}
               castShadow
             >
@@ -798,7 +799,8 @@ export const TrackObstacles: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
               metalness={0.16}
               depthWrite={false}
               polygonOffset
-              polygonOffsetFactor={-2}
+              polygonOffsetFactor={-3}
+              polygonOffsetUnits={-3}
             />
           </mesh>
         </group>

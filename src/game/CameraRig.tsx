@@ -10,20 +10,23 @@ export const CameraRig: React.FC = () => {
   const phase = useGameStore((s) => s.phase);
   const raceId = useGameStore((s) => s.raceId);
 
-  const smoothPosRef = useRef(new THREE.Vector3(0, 4, -8));
-  const smoothLookRef = useRef(new THREE.Vector3(0, 1, 0));
+  const smoothYawRef = useRef(0);
+  const smoothYRef = useRef(0);
+  const smoothLateralRef = useRef(0);
+  const smoothDistRef = useRef(5.5);
   const smoothBankRef = useRef(0);
   const smoothAirRef = useRef(0);
   const initializedRef = useRef(false);
 
   // Reusable scratch vectors to avoid GC churn at 60fps
-  const desiredPos = useRef(new THREE.Vector3());
   const desiredLook = useRef(new THREE.Vector3());
 
   useEffect(() => {
     initializedRef.current = false;
     smoothBankRef.current = 0;
     smoothAirRef.current = 0;
+    smoothLateralRef.current = 0;
+    smoothDistRef.current = 5.5;
   }, [raceId, cameraMode]);
 
   useFrame((state, rawDelta) => {
@@ -67,62 +70,101 @@ export const CameraRig: React.FC = () => {
     const isBoosting = boost > 0;
     const t = state.clock.elapsedTime;
 
-    if (cameraMode === 'tpp') {
-      const baseDist = (isBoosting ? 7.35 : 6.45) + airFactor * 0.55;
-      const height = 3.05 + airFactor * 0.22;
-      const lookAhead = 7.5;
-      const lateralOffset = lookBack ? 0 : -steer * 0.9;
+    // Smoothly decay collision impact shake & compute crisp high-frequency camera punch
+    const colShake = liveRaceData.collisionShake;
+    if (colShake > 0.001) {
+      liveRaceData.collisionShake = Math.max(0, colShake - dt * 4.2);
+    } else {
+      liveRaceData.collisionShake = 0;
+    }
+    const impactMag = colShake * colShake;
+    const impactX = impactMag > 0 ? Math.sin(t * 97) * impactMag * 0.34 : 0;
+    const impactY = impactMag > 0 ? Math.cos(t * 83) * impactMag * 0.24 : 0;
+    const impactZ = impactMag > 0 ? Math.sin(t * 71) * impactMag * 0.18 : 0;
+    const impactRoll = impactMag > 0 ? Math.sin(t * 67) * impactMag * 0.065 : 0;
 
-      if (lookBack) {
-        desiredPos.current.set(
-          pos.x + fx * 5.6,
-          pos.y + 2.55,
-          pos.z + fz * 5.6
-        );
-        desiredLook.current.set(
-          pos.x - fx * 6.0,
-          pos.y + 1.15,
-          pos.z - fz * 6.0
-        );
-      } else {
-        desiredPos.current.set(
-          pos.x - fx * baseDist + rx * lateralOffset,
-          pos.y + height + hopY * 0.35,
-          pos.z - fz * baseDist + rz * lateralOffset
-        );
-        desiredLook.current.set(
-          pos.x + fx * lookAhead + rx * (steer * 1.15),
-          pos.y + 1.2 + pitch * 3.0 + airFactor * 0.75,
-          pos.z + fz * lookAhead + rz * (steer * 1.15)
-        );
-      }
+    if (cameraMode === 'tpp') {
+      // Zero longitudinal lag: anchor camera directly to playerPos at a tightly controlled hero distance,
+      // smoothing ONLY camera yaw, height, distance & subtle lateral offset so the vehicle NEVER shoots far ahead!
+      const targetDist = (isBoosting ? 6.05 : 5.5) + airFactor * 0.45;
+      const height = 2.85 + airFactor * 0.2;
+      const lookAhead = 7.5;
+      const targetLateral = lookBack ? 0 : -steer * 0.65;
 
       if (!initializedRef.current || phase === 'countdown') {
-        smoothPosRef.current.copy(desiredPos.current);
-        smoothLookRef.current.copy(desiredLook.current);
+        smoothYawRef.current = rotY;
+        smoothYRef.current = pos.y;
+        smoothLateralRef.current = targetLateral;
+        smoothDistRef.current = targetDist;
         initializedRef.current = true;
       } else {
-        const posLerp = 1 - Math.exp(-10.5 * dt);
-        const lookLerp = 1 - Math.exp(-13.0 * dt);
-        smoothPosRef.current.lerp(desiredPos.current, posLerp);
-        smoothLookRef.current.lerp(desiredLook.current, lookLerp);
+        // Shortest-angle yaw damping (keeps cornering fluid without falling behind forward velocity!)
+        let yawDiff = rotY - smoothYawRef.current;
+        while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+        while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+        smoothYawRef.current += yawDiff * (1 - Math.exp(-9.5 * dt));
+
+        // Vertical tracking never lags below rising slopes
+        const targetY = pos.y;
+        smoothYRef.current = Math.max(
+          targetY - 0.15,
+          THREE.MathUtils.lerp(smoothYRef.current, targetY, 1 - Math.exp(-16 * dt))
+        );
+        smoothLateralRef.current = THREE.MathUtils.lerp(
+          smoothLateralRef.current,
+          targetLateral,
+          1 - Math.exp(-7 * dt)
+        );
+        smoothDistRef.current = THREE.MathUtils.lerp(
+          smoothDistRef.current,
+          targetDist,
+          1 - Math.exp(-6 * dt)
+        );
       }
 
-      // Subtle high-speed / boost shake
-      const shakeMag = isBoosting ? 0.055 : speedRatio > 0.85 ? 0.018 : 0;
-      const shakeX = shakeMag ? Math.sin(t * 53) * shakeMag : 0;
-      const shakeY = shakeMag ? Math.cos(t * 47) * shakeMag : 0;
+      const cYaw = smoothYawRef.current;
+      const cfx = Math.sin(cYaw);
+      const cfz = Math.cos(cYaw);
+      const crx = -cfz;
+      const crz = cfx;
+      const dist = smoothDistRef.current;
+      const lat = smoothLateralRef.current;
 
-      camera.position.set(
-        smoothPosRef.current.x + shakeX,
-        smoothPosRef.current.y + shakeY,
-        smoothPosRef.current.z
-      );
-      camera.lookAt(smoothLookRef.current);
-      // Subtle 0.35x road-bank roll in TPP for Mario Kart 8-style banked turns
-      camera.rotateZ((lookBack ? -1 : 1) * bank * 0.35);
+      // Subtle high-speed / boost shake + crisp collision impact punch
+      const shakeMag = isBoosting ? 0.035 : speedRatio > 0.9 ? 0.01 : 0;
+      const shakeX = (shakeMag ? Math.sin(t * 53) * shakeMag : 0) + impactX;
+      const shakeY = (shakeMag ? Math.cos(t * 47) * shakeMag : 0) + impactY;
 
-      const targetFov = (isBoosting ? 78 : 62 + speedRatio * 6.5) + airFactor * 7.0;
+      if (lookBack) {
+        camera.position.set(
+          pos.x + cfx * 5.2 + shakeX,
+          smoothYRef.current + 2.45 + shakeY,
+          pos.z + cfz * 5.2 + impactZ
+        );
+        desiredLook.current.set(
+          pos.x - cfx * 6.0,
+          smoothYRef.current + 1.15,
+          pos.z - cfz * 6.0
+        );
+      } else {
+        camera.position.set(
+          pos.x - cfx * dist + crx * lat + shakeX,
+          smoothYRef.current + height + hopY * 0.35 + shakeY,
+          pos.z - cfz * dist + crz * lat + impactZ
+        );
+        desiredLook.current.set(
+          pos.x + cfx * lookAhead + crx * (steer * 0.85),
+          smoothYRef.current + 1.25 + pitch * 1.4 + airFactor * 0.5,
+          pos.z + cfz * lookAhead + crz * (steer * 0.85)
+        );
+      }
+
+      camera.lookAt(desiredLook.current);
+      // Subtle 0.25x road-bank roll in TPP + impact jolt roll
+      camera.rotateZ((lookBack ? -1 : 1) * bank * 0.25 + impactRoll);
+
+      const targetFov =
+        (isBoosting ? 69 : 60 + speedRatio * 4.5) + airFactor * 4.0 + impactMag * 2.0;
       camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 7));
       camera.updateProjectionMatrix();
     } else if (cameraMode === 'fpp') {
@@ -133,9 +175,9 @@ export const CameraRig: React.FC = () => {
 
       // Dead-center laterally (0) and pulled slightly back so both grips, hands, mirrors & gauges frame symmetrically
       const camForward = cockpitForward - 0.24;
-      const eyeX = pos.x + fx * camForward;
-      const eyeY = pos.y + hopY + cockpitHeight + vibY;
-      const eyeZ = pos.z + fz * camForward;
+      const eyeX = pos.x + fx * camForward + rx * (impactX * 0.28);
+      const eyeY = pos.y + hopY + cockpitHeight + vibY + impactY * 0.28;
+      const eyeZ = pos.z + fz * camForward + rz * (impactX * 0.28);
 
       camera.position.set(eyeX, eyeY, eyeZ);
 
@@ -148,11 +190,12 @@ export const CameraRig: React.FC = () => {
       const camYaw = lookBack ? rotY : rotY + Math.PI;
       const camPitch =
         (lookBack ? pitch : -pitch) * 0.85 - 0.025 + (lookBack ? 0 : airFactor * 0.055);
-      const camRoll = lookBack ? vehicleRoll : -vehicleRoll;
+      const camRoll = (lookBack ? vehicleRoll : -vehicleRoll) + impactRoll * 0.85;
 
       camera.rotation.set(camPitch, camYaw, camRoll, 'YXZ');
 
-      const targetFov = (isBoosting ? 84 : 72 + speedRatio * 4.5) + airFactor * 5.0;
+      const targetFov =
+        (isBoosting ? 84 : 72 + speedRatio * 4.5) + airFactor * 5.0 + impactMag * 2.0;
       camera.fov = !initializedRef.current
         ? targetFov
         : THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 8));
@@ -164,9 +207,9 @@ export const CameraRig: React.FC = () => {
       const hoodHeight = Math.max(1.02, spec.physics.cockpitHeight * 0.72);
       const vibY = Math.sin(t * 48) * (isBoosting ? 0.012 : 0.004);
 
-      const eyeX = pos.x + fx * hoodForward;
-      const eyeY = pos.y + hopY + hoodHeight + vibY;
-      const eyeZ = pos.z + fz * hoodForward;
+      const eyeX = pos.x + fx * hoodForward + rx * (impactX * 0.45);
+      const eyeY = pos.y + hopY + hoodHeight + vibY + impactY * 0.4;
+      const eyeZ = pos.z + fz * hoodForward + rz * (impactX * 0.45);
 
       camera.position.set(eyeX, eyeY, eyeZ);
 
@@ -182,9 +225,10 @@ export const CameraRig: React.FC = () => {
       camera.lookAt(desiredLook.current);
       const chassisRoll = roll - bankAngle;
       const hoodRoll = chassisRoll * 0.45 + bank * 0.5;
-      camera.rotateZ(lookBack ? -hoodRoll : hoodRoll);
+      camera.rotateZ((lookBack ? -hoodRoll : hoodRoll) + impactRoll);
 
-      const targetFov = (isBoosting ? 82 : 70 + speedRatio * 6) + airFactor * 6.5;
+      const targetFov =
+        (isBoosting ? 82 : 70 + speedRatio * 6) + airFactor * 6.5 + impactMag * 2.2;
       camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 8));
       camera.updateProjectionMatrix();
       initializedRef.current = true;

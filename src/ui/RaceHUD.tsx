@@ -65,7 +65,6 @@ export function RaceHUD() {
   const hud = useGameStore((s) => s.hud);
   const racers = useGameStore((s) => s.racers);
   const selectedTrack = useGameStore((s) => s.selectedTrack);
-  const selectedVehicle = useGameStore((s) => s.selectedVehicle);
   const cameraMode = useGameStore((s) => s.cameraMode);
   const weather = useGameStore((s) => s.weather);
   const muted = useGameStore((s) => s.muted);
@@ -179,29 +178,35 @@ export function RaceHUD() {
     return { size, pathD, startPt, project };
   }, [selectedTrack]);
 
-  // Tachometer / Speedometer arc math (240-degree sweep, last 20% = redline zone)
-  const speedRatio = Math.min(1, Math.max(0, hud.speedKmh / Math.max(hud.maxSpeedKmh, 120)));
+  // Tachometer / Speedometer arc math (240-degree sweep, last 22% = redline zone)
   const rpmRatio = Math.min(1, Math.max(0, hud.rpmRatio));
   const arcRadius = 50;
   const arcCircumference = 2 * Math.PI * arcRadius;
   const arcMaxLen = arcCircumference * (240 / 360);
   const redlineLen = arcMaxLen * 0.22;
-  const activeSweepRatio = Math.max(speedRatio, rpmRatio * 0.92);
+  const activeSweepRatio = rpmRatio;
   const arcDashOffset = arcMaxLen * (1 - activeSweepRatio);
 
-  // Simulated Gear (G1-G4 for cars/trucks/bajaj, 2T for 2-stroke bikes)
-  const isTwoStroke = selectedVehicle === 'rxking' || selectedVehicle === 'vespa';
-  const gearLabel = isTwoStroke
-    ? '2T'
-    : speedRatio < 0.02
-    ? 'N'
-    : speedRatio < 0.28
-    ? 'G1'
-    : speedRatio < 0.55
-    ? 'G2'
-    : speedRatio < 0.8
-    ? 'G3'
-    : 'G4';
+  // Live transmission gear (G1-G6) synced with PlayerKart.tsx
+  const liveGear = Math.min(6, Math.max(1, Math.round(hud.gear || 1)));
+  const gearLabel = `G${liveGear}`;
+
+  // Crisp 220ms amber/white flash scale pulse whenever gear shifts
+  const prevGearRef = useRef<number>(liveGear);
+  const [gearFlash, setGearFlash] = useState(false);
+  useEffect(() => {
+    if (phase !== 'racing') {
+      prevGearRef.current = liveGear;
+      setGearFlash(false);
+      return;
+    }
+    if (liveGear !== prevGearRef.current) {
+      prevGearRef.current = liveGear;
+      setGearFlash(true);
+      const t = window.setTimeout(() => setGearFlash(false), 220);
+      return () => window.clearTimeout(t);
+    }
+  }, [liveGear, phase]);
 
   const displayedItemKey: PowerUpType | null = hud.itemRouletteActive
     ? POWER_UP_KEYS[rouletteIdx]
@@ -662,7 +667,7 @@ export function RaceHUD() {
             </div>
           </div>
 
-          {/* Sleek SVG Redline Tachometer + Digital Speedometer + Simulated Gear */}
+          {/* Sleek SVG Redline Tachometer + Digital Speedometer + Live Gear */}
           <div className="relative w-36 h-36 rounded-full bg-slate-950/85 border-2 border-white/20 ring-1 ring-inset ring-white/10 backdrop-blur-xl shadow-2xl flex flex-col items-center justify-center">
             <svg
               viewBox="0 0 124 124"
@@ -733,14 +738,16 @@ export function RaceHUD() {
                 KM/H
               </span>
 
-              {/* Simulated Gear Indicator (G1-G4 / 2T) */}
+              {/* Live Gear Indicator (G1-G6) */}
               <div
-                className={`-skew-x-6 mt-1.5 px-2.5 py-0.5 rounded border text-[11px] font-black tracking-wider ${
-                  hud.boostTimer > 0
-                    ? 'bg-amber-400 border-white text-slate-950'
+                className={`-skew-x-6 mt-1.5 px-2.5 py-0.5 rounded border text-[11px] font-black tracking-wider transition-all duration-150 ${
+                  gearFlash
+                    ? 'scale-125 bg-gradient-to-r from-amber-300 via-white to-amber-300 border-white text-slate-950 shadow-[0_0_16px_rgba(251,191,36,0.95)]'
+                    : hud.boostTimer > 0
+                    ? 'scale-100 bg-amber-400 border-white text-slate-950'
                     : activeSweepRatio > 0.82
-                    ? 'bg-red-600 border-red-300 text-white'
-                    : 'bg-slate-900 border-white/20 text-amber-300'
+                    ? 'scale-100 bg-red-600 border-red-300 text-white'
+                    : 'scale-100 bg-slate-900 border-white/20 text-amber-300'
                 }`}
               >
                 <span className="inline-block skew-x-6 font-mono-num">{gearLabel}</span>

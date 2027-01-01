@@ -168,7 +168,8 @@ function createBannerTexture(
   subtitle: string,
   bgTop: string,
   bgBottom: string,
-  textColor = '#ffffff'
+  textColor = '#ffffff',
+  subtitleColor?: string
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
@@ -176,26 +177,39 @@ function createBannerTexture(
   const ctx = canvas.getContext('2d')!;
 
   ctx.fillStyle = bgTop;
-  ctx.fillRect(0, 0, 512, 64);
+  ctx.fillRect(0, 0, 512, 66);
   ctx.fillStyle = bgBottom;
-  ctx.fillRect(0, 64, 512, 64);
+  ctx.fillRect(0, 66, 512, 62);
+
+  // Subtle gold divider between title and subtitle strips
+  ctx.fillStyle = '#fbbf24';
+  ctx.fillRect(4, 64, 504, 3);
 
   ctx.strokeStyle = '#fbbf24';
   ctx.lineWidth = 6;
   ctx.strokeRect(4, 4, 504, 120);
 
-  ctx.fillStyle = textColor;
-  ctx.font = 'bold 40px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(title, 256, 44);
 
-  ctx.fillStyle = bgBottom === '#f8fafc' ? '#b91c1c' : '#fef08a';
-  ctx.font = 'bold 28px sans-serif';
-  ctx.fillText(subtitle, 256, 94);
+  // Crisp subtle drop shadow for maximum readability under any lighting
+  ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+  ctx.shadowBlur = 4;
+  ctx.shadowOffsetY = 2;
+
+  ctx.fillStyle = textColor;
+  ctx.font = '900 40px sans-serif';
+  ctx.fillText(title, 256, 38);
+
+  ctx.fillStyle = subtitleColor ?? (bgBottom === '#f8fafc' ? '#b91c1c' : '#fef08a');
+  ctx.font = '900 28px sans-serif';
+  ctx.fillText(subtitle, 256, 96);
+  ctx.restore();
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   return tex;
 }
 
@@ -311,33 +325,38 @@ const CheeringCrowd: React.FC<{
     const standSegments = [-0.018, 0.018];
     const tOffsets = [-0.027, -0.021, -0.015, -0.009, 0.009, 0.015, 0.021, 0.027];
 
-    // Exact lateral distances & riser top heights so feet always rest cleanly on surfaceY or step top
+    // Exact lateral distances & riser top heights so every spectator stands cleanly
+    // above surfaceY and clearly visible over the 1.05m guardrail (never sunken low)
     const rowConfigs = [
-      { lat: track.wallOffset + 2.95, stepY: 0.0 },
-      { lat: track.wallOffset + 4.45, stepY: 0.45 },
-      { lat: track.wallOffset + 5.85, stepY: 0.95 },
+      { lat: track.wallOffset + 2.95, stepY: 0.3 },
+      { lat: track.wallOffset + 4.45, stepY: 0.78 },
+      { lat: track.wallOffset + 5.85, stepY: 1.28 },
     ];
 
     for (const side of [-1, 1] as const) {
-      // Flanking stepped spectator risers positioned cleanly behind row 0
+      // Flanking stepped spectator risers positioned cleanly behind guardrail
+      const segmentBaseYs: number[] = [];
       for (const segT of standSegments) {
         const segFrame = getSplineFrame(track, t + segT);
         const standCenter = segFrame.point
           .clone()
           .addScaledVector(segFrame.right, side * (track.wallOffset + 4.45));
+        const surfaceY = Math.max(0, segFrame.point.y + 0.06);
+        segmentBaseYs.push(surfaceY);
         if (isClearOfTrack(track, standCenter.x, standCenter.z, minSafe + 1.0)) {
-          const surfaceY = Math.max(0, standCenter.y);
           stands.push({
             pos: [standCenter.x, surfaceY, standCenter.z],
             rotY: segFrame.yaw + (side === 1 ? -Math.PI / 2 : Math.PI / 2),
-            width: 17,
+            width: 17.5,
           });
         }
       }
 
       for (const dt of tOffsets) {
         const f = getSplineFrame(track, t + dt);
-        const surfaceY = Math.max(0, f.point.y);
+        const segIdx = dt < 0 ? 0 : 1;
+        const standBaseY = segmentBaseYs[segIdx] ?? 0;
+        const surfaceY = Math.max(0, f.point.y + 0.06, standBaseY);
         for (let row = 0; row < rowConfigs.length; row++) {
           const cfg = rowConfigs[row];
           const lat = Math.max(track.wallOffset + 2.8, cfg.lat + (rand() - 0.5) * 0.22);
@@ -465,17 +484,27 @@ const CheeringCrowd: React.FC<{
 
   return (
     <group name={`cheering-crowd-${theme}`}>
-      {/* Stepped spectator risers aligned cleanly with rows 1 & 2 */}
+      {/* Stepped spectator risers with grounded foundation skirt aligned to rows 0, 1 & 2 */}
       {standBlocks.map((st, idx) => (
         <group key={idx} position={st.pos} rotation={[0, st.rotY, 0]}>
-          {/* Step 1: top at y = 0.45, centered at row 1 (wallOffset + 4.45) */}
-          <mesh position={[0, 0.225, 0]} receiveShadow>
-            <boxGeometry args={[st.width, 0.45, 1.35]} />
+          {/* Solid foundation plinth extending down into carved roadside terrain */}
+          <mesh position={[0, -1.2, -0.05]} receiveShadow>
+            <boxGeometry args={[st.width, 2.4, 4.4]} />
+            <meshStandardMaterial color={standColor} roughness={0.9} />
+          </mesh>
+          {/* Step 0: front deck top at y = 0.30, centered at row 0 (wallOffset + 2.95) */}
+          <mesh position={[0, 0.15, 1.45]} receiveShadow>
+            <boxGeometry args={[st.width, 0.3, 1.45]} />
             <meshStandardMaterial color={standColor} roughness={0.85} />
           </mesh>
-          {/* Step 2: top at y = 0.95, centered at row 2 (wallOffset + 5.85) */}
-          <mesh position={[0, 0.475, -1.4]} receiveShadow>
-            <boxGeometry args={[st.width, 0.95, 1.45]} />
+          {/* Step 1: middle tier top at y = 0.78, centered at row 1 (wallOffset + 4.45) */}
+          <mesh position={[0, 0.39, 0]} receiveShadow>
+            <boxGeometry args={[st.width, 0.78, 1.45]} />
+            <meshStandardMaterial color={standColor} roughness={0.85} />
+          </mesh>
+          {/* Step 2: back tier top at y = 1.28, centered at row 2 (wallOffset + 5.85) */}
+          <mesh position={[0, 0.64, -1.42]} receiveShadow>
+            <boxGeometry args={[st.width, 1.28, 1.48]} />
             <meshStandardMaterial color={standColor} roughness={0.85} />
           </mesh>
         </group>
@@ -1637,7 +1666,14 @@ const CandiBentarGate: React.FC<{
   const bannerTex = useMemo(
     () =>
       withBanner
-        ? createBannerTexture('PANTAI DEWATA', 'BALI • START', '#0284c7', '#fbbf24', '#ffffff')
+        ? createBannerTexture(
+            'PANTAI DEWATA',
+            'BALI - START',
+            '#991b1b',
+            '#78350f',
+            '#ffffff',
+            '#fef3c7'
+          )
         : null,
     [withBanner]
   );
@@ -1857,7 +1893,7 @@ const Sailboat: React.FC<{ position: [number, number, number]; rotY: number; pha
 
 /** Majestic Gunung Agung volcano + layered coastal rock cliffs on the Bali ocean horizon */
 const GunungAgungAndCliffs: React.FC<{ track: TrackRuntimeData }> = ({ track }) => {
-  const { volcanoGeo, volcanoPos, cliffMats, cliffColors, cliffCapMats } = useMemo(() => {
+  const { volcanoGeo, volcanoPos, cliffMats, cliffColors } = useMemo(() => {
     const rand = createRng('bali_horizon_v3');
     const cx = (track.bounds.minX + track.bounds.maxX) * 0.5;
     const cz = (track.bounds.minZ + track.bounds.maxZ) * 0.5;
@@ -1938,7 +1974,6 @@ const GunungAgungAndCliffs: React.FC<{ track: TrackRuntimeData }> = ({ track }) 
     // Layered coastal rock cliffs & Uluwatu sea stacks at radius 242-312m
     const cliffs: THREE.Matrix4[] = [];
     const cColors: THREE.Color[] = [];
-    const caps: THREE.Matrix4[] = [];
     const dummy = new THREE.Object3D();
     const rockPalette = ['#57534e', '#78716c', '#64748b', '#52525b'];
 
@@ -1961,13 +1996,6 @@ const GunungAgungAndCliffs: React.FC<{ track: TrackRuntimeData }> = ({ track }) 
       dummy.updateMatrix();
       cliffs.push(dummy.matrix.clone());
       cColors.push(new THREE.Color(rockPalette[Math.floor(rand() * rockPalette.length)]));
-
-      // Lush tropical cliff-top green cap
-      dummy.position.set(rx, h * 0.72 - 3.5, rz);
-      dummy.rotation.set(0, rand() * Math.PI * 2, 0);
-      dummy.scale.set(w * 0.85, h * 0.22, d * 0.85);
-      dummy.updateMatrix();
-      caps.push(dummy.matrix.clone());
     }
 
     return {
@@ -1975,12 +2003,10 @@ const GunungAgungAndCliffs: React.FC<{ track: TrackRuntimeData }> = ({ track }) 
       volcanoPos: [vx, -4, vz] as [number, number, number],
       cliffMats: cliffs,
       cliffColors: cColors,
-      cliffCapMats: caps,
     };
   }, [track]);
 
   const cliffRef = useRef<THREE.InstancedMesh>(null);
-  const capRef = useRef<THREE.InstancedMesh>(null);
   const cloudRingRef = useRef<THREE.Group>(null);
 
   useEffect(() => {
@@ -1992,11 +2018,7 @@ const GunungAgungAndCliffs: React.FC<{ track: TrackRuntimeData }> = ({ track }) 
       cliffRef.current.instanceMatrix.needsUpdate = true;
       if (cliffRef.current.instanceColor) cliffRef.current.instanceColor.needsUpdate = true;
     }
-    if (capRef.current) {
-      cliffCapMats.forEach((m, i) => capRef.current!.setMatrixAt(i, m));
-      capRef.current.instanceMatrix.needsUpdate = true;
-    }
-  }, [cliffMats, cliffColors, cliffCapMats]);
+  }, [cliffMats, cliffColors]);
 
   useEffect(() => () => volcanoGeo.dispose(), [volcanoGeo]);
 
@@ -2036,12 +2058,6 @@ const GunungAgungAndCliffs: React.FC<{ track: TrackRuntimeData }> = ({ track }) 
         <instancedMesh ref={cliffRef} args={[undefined, undefined, cliffMats.length]}>
           <dodecahedronGeometry args={[1, 1]} />
           <meshStandardMaterial roughness={0.92} flatShading />
-        </instancedMesh>
-      )}
-      {cliffCapMats.length > 0 && (
-        <instancedMesh ref={capRef} args={[undefined, undefined, cliffCapMats.length]}>
-          <dodecahedronGeometry args={[1, 0]} />
-          <meshStandardMaterial color="#15803d" roughness={0.88} flatShading />
         </instancedMesh>
       )}
     </group>
@@ -2181,15 +2197,60 @@ const PantaiDewataWorld: React.FC<{ track: TrackRuntimeData }> = ({ track }) => 
         }
       }
 
-      if (i % 14 === 2) {
+      // Place beach umbrellas ONLY on flat, low-lying coastal sand (skip steep hillsides/cliffs)
+      if (
+        i % 14 === 2 &&
+        s.point.y <= 0.85 &&
+        Math.abs(s.tangent.y) <= 0.035 &&
+        Math.abs(s.bankAngle) <= 0.06
+      ) {
         const side = rand() > 0.5 ? 1 : -1;
-        const lat = track.wallOffset + 5.5 + rand() * 10;
+        const lat = track.wallOffset + 10.5 + rand() * 8.5;
         const p = s.point.clone().addScaledVector(s.right, side * lat);
-        if (isClearOfTrack(track, p.x, p.z, minSafe + 0.8)) {
-          umbrellaList.push({
-            pos: [p.x, Math.max(-0.45, p.y - 0.25), p.z],
-            color: umbColors[Math.floor(rand() * umbColors.length)],
-          });
+        if (isClearOfTrack(track, p.x, p.z, track.wallOffset + 8.5)) {
+          // Sample Pantai Dewata terrain height & slope so umbrella poles never bury in slopes
+          const sampleBeachY = (wx: number, wz: number) => {
+            let minDistSq = Infinity;
+            let closestY = 0;
+            for (let k = 0; k < track.samples.length; k += 2) {
+              const sp = track.samples[k].point;
+              const dx = wx - sp.x;
+              const dz = wz - sp.z;
+              const dSq = dx * dx + dz * dz;
+              if (dSq < minDistSq) {
+                minDistSq = dSq;
+                closestY = sp.y;
+              }
+            }
+            const dist = Math.sqrt(minDistSq);
+            const corridorInner = track.wallOffset + 8;
+            const corridorOuter = track.wallOffset + 28;
+            const hillBlend = THREE.MathUtils.smoothstep(dist, corridorInner, corridorOuter + 28);
+            const dropToSea = THREE.MathUtils.smoothstep(dist, corridorInner + 10, corridorOuter + 65);
+            const wave1 = Math.sin(wx * 0.016) * Math.cos(wz * 0.015);
+            const wave2 = Math.sin(wx * 0.038 + wz * 0.025);
+            const dune = (wave1 * 2.2 + wave2 * 1.1) * hillBlend * (1 - dropToSea);
+            const rawY = -0.45 + dune - dropToSea * 4.5;
+            const carvedY = Math.min(rawY, closestY - 2.2);
+            if (dist <= corridorInner) return carvedY;
+            if (dist < corridorOuter) {
+              const blend = THREE.MathUtils.smoothstep(dist, corridorInner, corridorOuter);
+              return THREE.MathUtils.lerp(carvedY, rawY, blend);
+            }
+            return rawY;
+          };
+
+          const y0 = sampleBeachY(p.x, p.z);
+          const yx = sampleBeachY(p.x + 1.5, p.z);
+          const yz = sampleBeachY(p.x, p.z + 1.5);
+          const slope = Math.hypot(yx - y0, yz - y0) / 1.5;
+
+          if (y0 > -0.95 && y0 < 0.75 && slope < 0.2) {
+            umbrellaList.push({
+              pos: [p.x, y0 - 0.04, p.z],
+              color: umbColors[Math.floor(rand() * umbColors.length)],
+            });
+          }
         }
       }
     }
@@ -2557,8 +2618,11 @@ const PuncakTehWorld: React.FC<{ track: TrackRuntimeData }> = ({ track }) => {
       const s = track.samples[i];
       const yaw = Math.atan2(s.tangent.x, s.tangent.z);
 
+      const distFromStart = Math.min(s.t, 1 - s.t);
       for (const side of [-1, 1] as const) {
         for (let row = 0; row < 3; row++) {
+          // Keep the start-straight cheering grandstands clear of inner-row tea bushes
+          if (distFromStart < 0.036 && row === 0) continue;
           const lat = track.wallOffset + 4.8 + row * 4.4 + (rand() - 0.5) * 0.8;
           const p = s.point.clone().addScaledVector(s.right, side * lat);
           if (isClearOfTrack(track, p.x, p.z, minSafe + 0.5)) {

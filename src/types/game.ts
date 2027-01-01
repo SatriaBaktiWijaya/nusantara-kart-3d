@@ -14,7 +14,7 @@ export type WeatherMode = 'cerah' | 'senja' | 'hujan';
 
 export type QualityPreset = 'high' | 'medium';
 
-export type GamePhase = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
+export type GamePhase = 'menu' | 'loading' | 'countdown' | 'racing' | 'paused' | 'finished';
 
 export type PowerUpType =
   | 'kopi_tubruk'      // Instant speed turbo boost

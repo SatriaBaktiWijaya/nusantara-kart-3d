@@ -32,10 +32,22 @@ interface AISimState {
   isDrifting: boolean;
   boostTimer: number;
   stunSpin: number;
+  recoilLatOffset: number;
+  recoilLatVel: number;
+  recoilRoll: number;
   finished: boolean;
   finishTime: number | null;
   raceElapsedMs: number;
 }
+
+const VEHICLE_COLLISION_RADIUS: Record<VehicleId, number> = {
+  rxking: 1.1,
+  vespa: 1.1,
+  bajaj: 1.35,
+  kijang: 1.65,
+  angkot: 1.65,
+  truk_oleng: 1.95,
+};
 
 const LANE_OFFSETS = [-0.46, 0.44, -0.22, 0.24, 0.0];
 const SKILL_PROFILES = [1.02, 0.99, 0.96, 0.93, 0.9];
@@ -109,6 +121,9 @@ export const AIRacers: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
         isDrifting: false,
         boostTimer: 0,
         stunSpin: 0,
+        recoilLatOffset: 0,
+        recoilLatVel: 0,
+        recoilRoll: 0,
         finished: false,
         finishTime: null,
         raceElapsedMs: 0,
@@ -168,11 +183,10 @@ export const AIRacers: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
 
     let anyFlagChanged = false;
 
+    // Pass 1: Advance AI physics, consume collision impulses from Player
     for (let i = 0; i < states.length; i++) {
       const ai = states[i];
       const spec = VEHICLES[ai.vehicleId];
-      const grp = groupRefs.current[i];
-      const spinGrp = spinGroupRefs.current[i];
 
       if (phase === 'racing') {
         ai.raceElapsedMs += dt * 1000;
@@ -183,6 +197,48 @@ export const AIRacers: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
           stunTimer = Math.max(0, stunTimer - dt);
           liveRaceData.aiStuns[ai.id] = stunTimer;
         }
+
+        // Consume two-way collision knockback impulse written by PlayerKart
+        const impulse = liveRaceData.aiImpulses[ai.id];
+        if (impulse) {
+          const clampedLat = THREE.MathUtils.clamp(impulse.lat, -9, 9);
+          ai.recoilLatVel += clampedLat * 4.4;
+          ai.lateral = THREE.MathUtils.clamp(
+            ai.lateral + clampedLat * 0.32,
+            -maxLateral,
+            maxLateral
+          );
+          ai.speed = Math.max(
+            4,
+            ai.speed + THREE.MathUtils.clamp(impulse.speedDelta, -14, 8)
+          );
+          ai.recoilRoll = THREE.MathUtils.clamp(
+            ai.recoilRoll + clampedLat * 0.085,
+            -0.36,
+            0.36
+          );
+          delete liveRaceData.aiImpulses[ai.id];
+        }
+
+        // Damped spring recovery for lateral collision recoil
+        if (Math.abs(ai.recoilLatOffset) > 0.002 || Math.abs(ai.recoilLatVel) > 0.01) {
+          const springForce = -ai.recoilLatOffset * 26 - ai.recoilLatVel * 7.2;
+          ai.recoilLatVel += springForce * dt;
+          ai.recoilLatOffset = THREE.MathUtils.clamp(
+            ai.recoilLatOffset + ai.recoilLatVel * dt,
+            -2.4,
+            2.4
+          );
+          ai.lateral = THREE.MathUtils.clamp(
+            ai.lateral + ai.recoilLatVel * dt * 0.34,
+            -maxLateral,
+            maxLateral
+          );
+        } else {
+          ai.recoilLatOffset = 0;
+          ai.recoilLatVel = 0;
+        }
+        ai.recoilRoll = THREE.MathUtils.damp(ai.recoilRoll, 0, 7.5, dt);
 
         if (ai.boostTimer > 0) {
           ai.boostTimer = Math.max(0, ai.boostTimer - dt);
@@ -347,17 +403,106 @@ export const AIRacers: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
       } else if (phase === 'countdown') {
         ai.stunSpin = 0;
         ai.isDrifting = false;
+        ai.recoilLatOffset = 0;
+        ai.recoilLatVel = 0;
+        ai.recoilRoll = 0;
       }
+    }
 
-      // Evaluate world transform on spline
+    // Pass 2: Pairwise AI <-> AI solid separation so AI karts never overlap/stack
+    if (phase === 'racing') {
+      for (let i = 0; i < states.length; i++) {
+        for (let j = i + 1; j < states.length; j++) {
+          const a = states[i];
+          const b = states[j];
+          let dtDiff = a.t - b.t;
+          if (dtDiff > 0.5) dtDiff -= 1;
+          if (dtDiff < -0.5) dtDiff += 1;
+          const longDist = dtDiff * track.length;
+          if (Math.abs(longDist) > 4.4) continue;
+
+          const latDist = a.lateral - b.lateral;
+          if (Math.abs(latDist) > 4.4) continue;
+
+          const minDist =
+            (VEHICLE_COLLISION_RADIUS[a.vehicleId] ?? 1.5) +
+            (VEHICLE_COLLISION_RADIUS[b.vehicleId] ?? 1.5);
+          const distSq = longDist * longDist + latDist * latDist;
+
+          if (distSq < minDist * minDist) {
+            const dist = Math.sqrt(distSq);
+            const overlap = minDist - dist;
+            const nLong = dist > 0.001 ? longDist / dist : 0;
+            const nLat =
+              dist > 0.001 ? latDist / dist : i % 2 === 0 ? 1 : -1;
+
+            const wA = VEHICLES[a.vehicleId]?.physics.weight ?? 1.0;
+            const wB = VEHICLES[b.vehicleId]?.physics.weight ?? 1.0;
+            const shareA = wB / (wA + wB);
+            const shareB = wA / (wA + wB);
+
+            // Hard positional separation in both lateral & longitudinal track coordinates
+            a.lateral = THREE.MathUtils.clamp(
+              a.lateral + nLat * overlap * shareA * 1.08,
+              -maxLateral,
+              maxLateral
+            );
+            b.lateral = THREE.MathUtils.clamp(
+              b.lateral - nLat * overlap * shareB * 1.08,
+              -maxLateral,
+              maxLateral
+            );
+
+            const longPushA = (nLong * overlap * shareA * 0.7) / track.length;
+            const longPushB = (nLong * overlap * shareB * 0.7) / track.length;
+            a.t = (a.t + longPushA + 1) % 1;
+            b.t = (b.t - longPushB + 1) % 1;
+
+            // Elastic speed exchange & subtle recoil roll on AI-AI contact
+            if (Math.abs(nLong) > 0.35) {
+              const relSpeed = a.speed - b.speed;
+              if (relSpeed * nLong < 0) {
+                const transfer = Math.abs(relSpeed) * 0.32;
+                a.speed = Math.max(5, a.speed + Math.sign(nLong) * transfer * shareA);
+                b.speed = Math.max(5, b.speed - Math.sign(nLong) * transfer * shareB);
+              }
+            }
+            a.recoilRoll = THREE.MathUtils.clamp(
+              a.recoilRoll + nLat * overlap * 0.14 * shareA,
+              -0.3,
+              0.3
+            );
+            b.recoilRoll = THREE.MathUtils.clamp(
+              b.recoilRoll - nLat * overlap * 0.14 * shareB,
+              -0.3,
+              0.3
+            );
+          }
+        }
+      }
+    }
+
+    // Pass 3: Evaluate final world transforms & publish 60fps telemetry
+    for (let i = 0; i < states.length; i++) {
+      const ai = states[i];
+      const grp = groupRefs.current[i];
+      const spinGrp = spinGroupRefs.current[i];
+
       track.curve.getPointAt(ai.t, _posVec);
       track.curve.getTangentAt(ai.t, _tanVec).normalize();
       _rightVec.crossVectors(_tanVec, _upVec).normalize();
 
-      _posVec.addScaledVector(_rightVec, ai.lateral);
+      const totalLat = THREE.MathUtils.clamp(
+        ai.lateral + ai.recoilLatOffset * 0.45,
+        -maxLateral,
+        maxLateral
+      );
+      _posVec.addScaledVector(_rightVec, totalLat);
       const headingY = Math.atan2(_tanVec.x, _tanVec.z);
       const slopePitch = -Math.asin(THREE.MathUtils.clamp(_tanVec.y, -0.5, 0.5));
-      const bankRoll = ai.isDrifting ? -ai.steerAngle * 0.22 : -ai.steerAngle * 0.08;
+      const bankRoll =
+        (ai.isDrifting ? -ai.steerAngle * 0.22 : -ai.steerAngle * 0.08) +
+        ai.recoilRoll;
 
       if (grp) {
         grp.position.copy(_posVec);

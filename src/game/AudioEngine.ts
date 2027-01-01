@@ -14,86 +14,114 @@ interface EngineVoiceProfile {
 
 const ENGINE_PROFILES: Record<VehicleId, EngineVoiceProfile> = {
   rxking: {
-    baseFreq: 118,
-    maxFreq: 370,
+    baseFreq: 112,
+    maxFreq: 355,
     oscType: 'sawtooth',
     subType: 'square',
     subRatio: 2.0,
-    filterBase: 650,
-    filterMax: 2800,
-    gainScale: 0.13,
-    drive: 1.85,
+    filterBase: 520,
+    filterMax: 2150,
+    gainScale: 0.078,
+    drive: 1.55,
   },
   vespa: {
-    baseFreq: 98,
-    maxFreq: 310,
+    baseFreq: 94,
+    maxFreq: 295,
     oscType: 'sawtooth',
     subType: 'triangle',
     subRatio: 1.5,
-    filterBase: 550,
-    filterMax: 2200,
-    gainScale: 0.12,
-    drive: 1.35,
+    filterBase: 450,
+    filterMax: 1750,
+    gainScale: 0.072,
+    drive: 1.2,
   },
   bajaj: {
-    baseFreq: 76,
-    maxFreq: 235,
+    baseFreq: 74,
+    maxFreq: 228,
     oscType: 'sawtooth',
     subType: 'square',
     subRatio: 0.5,
-    filterBase: 420,
-    filterMax: 1650,
-    gainScale: 0.14,
-    drive: 1.45,
+    filterBase: 360,
+    filterMax: 1380,
+    gainScale: 0.084,
+    drive: 1.28,
   },
   kijang: {
-    baseFreq: 64,
-    maxFreq: 198,
+    baseFreq: 62,
+    maxFreq: 194,
     oscType: 'sawtooth',
     subType: 'triangle',
     subRatio: 0.5,
-    filterBase: 360,
-    filterMax: 1350,
-    gainScale: 0.13,
-    drive: 1.05,
+    filterBase: 310,
+    filterMax: 1180,
+    gainScale: 0.078,
+    drive: 0.98,
   },
   angkot: {
-    baseFreq: 54,
-    maxFreq: 168,
+    baseFreq: 52,
+    maxFreq: 164,
     oscType: 'sawtooth',
     subType: 'sine',
     subRatio: 0.5,
-    filterBase: 300,
-    filterMax: 1150,
-    gainScale: 0.14,
-    drive: 1.15,
+    filterBase: 270,
+    filterMax: 1020,
+    gainScale: 0.084,
+    drive: 1.05,
   },
   truk_oleng: {
     baseFreq: 42,
-    maxFreq: 132,
+    maxFreq: 130,
     oscType: 'sawtooth',
     subType: 'sine',
     subRatio: 0.5,
-    filterBase: 240,
-    filterMax: 920,
-    gainScale: 0.16,
-    drive: 1.7,
+    filterBase: 220,
+    filterMax: 840,
+    gainScale: 0.096,
+    drive: 1.45,
   },
 };
 
-// Indonesian Pelog-inspired upbeat pentatonic scale frequencies (C5, D5, E5, G5, A5, C6, D6, E6)
+// Indonesian Pelog-inspired upbeat pentatonic 64-step A/B progression
+// Section A (0..31): Catchy Nusantara main motif
+// Section B (32..63): Lifted energetic chorus / bridge resolving back to A
 const GAMELAN_MELODY: Array<number | null> = [
+  // Section A (32 steps)
   523.25, null, 659.25, 587.33, 783.99, null, 659.25, null,
   880.0, null, 783.99, 659.25, 587.33, 659.25, 523.25, null,
   587.33, null, 659.25, 783.99, 1046.5, null, 880.0, 783.99,
   659.25, 783.99, 880.0, null, 783.99, 659.25, 587.33, null,
+  // Section B (32 steps)
+  698.46, null, 880.0, 783.99, 1046.5, null, 880.0, 698.46,
+  783.99, null, 1046.5, 1174.66, 1046.5, 880.0, 783.99, null,
+  880.0, null, 1046.5, 880.0, 1174.66, null, 1318.51, 1174.66,
+  1046.5, 880.0, 783.99, 659.25, 783.99, null, 587.33, null,
 ];
 
 const GAMELAN_BASS: Array<number | null> = [
+  // Section A (32 steps)
   130.81, null, null, 130.81, 196.0, null, 164.81, null,
   174.61, null, null, 174.61, 196.0, null, 130.81, null,
   146.83, null, null, 146.83, 196.0, null, 164.81, null,
   130.81, null, 196.0, null, 164.81, null, 196.0, null,
+  // Section B (32 steps)
+  174.61, null, null, 174.61, 130.81, null, 174.61, null,
+  196.0, null, null, 196.0, 220.0, null, 196.0, null,
+  174.61, null, 220.0, null, 196.0, null, 164.81, null,
+  146.83, null, 196.0, null, 196.0, null, 146.83, null,
+];
+
+// Soft marimba / bonang resonant counter-harmony layer (64 steps)
+const GAMELAN_MARIMBA: Array<number | null> = [
+  // Section A
+  329.63, null, null, null, 392.0, null, 329.63, null,
+  349.23, null, null, null, 392.0, null, 261.63, null,
+  293.66, null, null, 392.0, 523.25, null, null, 392.0,
+  329.63, null, 440.0, null, 392.0, null, 293.66, null,
+  // Section B
+  349.23, null, 440.0, null, 523.25, null, 440.0, null,
+  392.0, null, 523.25, null, 440.0, null, 392.0, null,
+  440.0, null, 523.25, null, 587.33, null, 659.25, null,
+  523.25, null, 392.0, null, 392.0, null, 293.66, null,
 ];
 
 class AudioEngine {
@@ -108,6 +136,7 @@ class AudioEngine {
   private engineDriveGain: GainNode | null = null;
   private engineShaper: WaveShaperNode | null = null;
   private engineFilter: BiquadFilterNode | null = null;
+  private engineWarmFilter: BiquadFilterNode | null = null;
   private engineGain: GainNode | null = null;
 
   private driftNoiseGain: GainNode | null = null;
@@ -123,8 +152,8 @@ class AudioEngine {
   private currentVehicle: VehicleId | null = null;
   private currentWeather: WeatherMode = 'senja';
   private muted = false;
-  private masterVolume = 0.78;
-  private bgmVolume = 0.22;
+  private masterVolume = 0.38;
+  private bgmVolume = 0.14;
   private engineStarted = false;
 
   // BGM sequencer state
@@ -145,15 +174,15 @@ class AudioEngine {
 
         this.ctx = new AudioCtx();
         this.masterGain = this.ctx.createGain();
-        this.masterGain.gain.value = this.muted ? 0 : 0.75;
+        this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
         this.masterGain.connect(this.ctx.destination);
 
         this.sfxGain = this.ctx.createGain();
-        this.sfxGain.gain.value = 0.9;
+        this.sfxGain.gain.value = 0.85;
         this.sfxGain.connect(this.masterGain);
 
         this.bgmGain = this.ctx.createGain();
-        this.bgmGain.gain.value = 0.24;
+        this.bgmGain.gain.value = this.bgmVolume;
         this.bgmGain.connect(this.masterGain);
 
         this.noiseBuffer = this.createNoiseBuffer(this.ctx);
@@ -196,12 +225,13 @@ class AudioEngine {
 
     const now = this.ctx.currentTime;
 
-    // Engine main + sub oscillators -> soft-clip overdrive -> filter -> gain
+    // Engine main + sub oscillators -> soft-clip overdrive -> dynamic filter -> warm lowpass -> gain
     const mainOsc = this.ctx.createOscillator();
     const subOsc = this.ctx.createOscillator();
     const driveGain = this.ctx.createGain();
     const shaper = this.ctx.createWaveShaper();
     const filter = this.ctx.createBiquadFilter();
+    const warmFilter = this.ctx.createBiquadFilter();
     const gain = this.ctx.createGain();
 
     mainOsc.type = 'sawtooth';
@@ -209,25 +239,30 @@ class AudioEngine {
     mainOsc.frequency.setValueAtTime(75, now);
     subOsc.frequency.setValueAtTime(37.5, now);
 
-    driveGain.gain.setValueAtTime(1.2, now);
-    shaper.curve = this.createSoftClipCurve(2.4);
+    driveGain.gain.setValueAtTime(1.0, now);
+    shaper.curve = this.createSoftClipCurve(2.0);
     shaper.oversample = '2x';
 
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(450, now);
-    filter.Q.setValueAtTime(2.2, now);
+    filter.frequency.setValueAtTime(420, now);
+    filter.Q.setValueAtTime(1.5, now);
+
+    warmFilter.type = 'lowpass';
+    warmFilter.frequency.setValueAtTime(1650, now);
+    warmFilter.Q.setValueAtTime(0.7, now);
 
     gain.gain.setValueAtTime(0.0001, now);
 
     const subGain = this.ctx.createGain();
-    subGain.gain.value = 0.45;
+    subGain.gain.value = 0.48;
 
     mainOsc.connect(driveGain);
     subOsc.connect(subGain);
     subGain.connect(driveGain);
     driveGain.connect(shaper);
     shaper.connect(filter);
-    filter.connect(gain);
+    filter.connect(warmFilter);
+    warmFilter.connect(gain);
     gain.connect(this.sfxGain);
 
     mainOsc.start(now);
@@ -238,6 +273,7 @@ class AudioEngine {
     this.engineDriveGain = driveGain;
     this.engineShaper = shaper;
     this.engineFilter = filter;
+    this.engineWarmFilter = warmFilter;
     this.engineGain = gain;
 
     // Drift tire screech noise
@@ -367,7 +403,10 @@ class AudioEngine {
     speedRatio: number,
     isDrifting: boolean,
     boostActive: boolean,
-    vehicleId: VehicleId
+    vehicleId: VehicleId,
+    rpmRatio?: number,
+    throttleLoad?: number,
+    gear?: number
   ): void {
     if (!this.ctx || !this.engineStarted || this.ctx.state !== 'running') {
       return;
@@ -375,7 +414,7 @@ class AudioEngine {
 
     const profile = ENGINE_PROFILES[vehicleId] ?? ENGINE_PROFILES.bajaj;
     const now = this.ctx.currentTime;
-    const clamped = Math.max(0, Math.min(1.35, speedRatio));
+    const clampedSpeed = Math.max(0, Math.min(1.35, speedRatio));
 
     if (this.currentVehicle !== vehicleId) {
       this.currentVehicle = vehicleId;
@@ -383,76 +422,257 @@ class AudioEngine {
       if (this.engineSubOsc) this.engineSubOsc.type = profile.subType;
     }
 
-    // Subtle 2-tak flutter on rxking/vespa + simulated 4-gear cadence on cars/trucks
+    // Subtle 2-tak flutter on rxking/vespa + fallback 4-gear cadence when rpmRatio is not supplied
     const isTwoStroke = vehicleId === 'rxking' || vehicleId === 'vespa';
     const isGearedCar =
       vehicleId === 'kijang' || vehicleId === 'angkot' || vehicleId === 'truk_oleng';
 
-    let effectiveRpm = Math.min(clamped, 1.25);
-    if (isGearedCar && clamped > 0.12) {
-      const gear = Math.min(4, Math.floor(clamped * 3.8) + 1);
-      const gearProgress = (clamped * 3.8) % 1;
-      effectiveRpm = 0.25 + (gear - 1) * 0.18 + gearProgress * 0.42;
+    let effectiveRpm: number;
+    if (rpmRatio !== undefined) {
+      effectiveRpm = Math.max(0.05, Math.min(1.28, rpmRatio));
+    } else {
+      effectiveRpm = Math.min(clampedSpeed, 1.25);
+      if (isGearedCar && clampedSpeed > 0.12) {
+        const simGear = Math.min(4, Math.floor(clampedSpeed * 3.8) + 1);
+        const gearProgress = (clampedSpeed * 3.8) % 1;
+        effectiveRpm = 0.25 + (simGear - 1) * 0.18 + gearProgress * 0.42;
+      }
     }
 
-    const flutter = isTwoStroke
-      ? Math.sin(now * 58) * (4.5 + clamped * 4.0)
-      : Math.sin(now * 20) * 1.6;
+    // Throttle load (0 = coasting / off-throttle overrun, 1 = full gas bite)
+    const load =
+      throttleLoad !== undefined
+        ? Math.max(0, Math.min(1, throttleLoad))
+        : clampedSpeed < 0.01
+          ? 0.08
+          : Math.min(1, 0.35 + clampedSpeed * 0.65);
+
+    const gearWeight = gear !== undefined ? Math.max(0, Math.min(5, gear - 1)) * 0.025 : 0;
+
+    // On-throttle 2-tak ring-ding / cylinder bite vs off-throttle exhaust burble
+    const isCoasting = load < 0.22 && clampedSpeed > 0.15;
+    const flutter = isCoasting
+      ? Math.sin(now * 26) * 2.4
+      : isTwoStroke
+        ? Math.sin(now * (54 + effectiveRpm * 16)) * (3.2 + effectiveRpm * 3.6) * (0.5 + load * 0.5)
+        : Math.sin(now * (18 + effectiveRpm * 8)) * (1.2 + load * 1.1);
 
     const targetFreq =
       profile.baseFreq +
       (profile.maxFreq - profile.baseFreq) * effectiveRpm +
-      (boostActive ? 48 : 0) +
+      (boostActive ? 42 : 0) +
       flutter;
 
-    const targetCutoff =
+    // Filter cutoff tracks RPM and opens/closes expressively with throttle load
+    const rpmCutoff =
       profile.filterBase +
-      (profile.filterMax - profile.filterBase) * Math.min(clamped, 1.2) +
-      (boostActive ? 650 : 0);
+      (profile.filterMax - profile.filterBase) * Math.min(effectiveRpm, 1.22);
+    const loadBrightness = 0.56 + load * 0.54 + gearWeight;
+    const targetCutoff = Math.max(
+      170,
+      rpmCutoff * loadBrightness + (boostActive ? 520 : 0)
+    );
 
-    const targetGain =
-      clamped < 0.005 && !isDrifting && !boostActive
-        ? 0.015
-        : profile.gainScale * (0.45 + Math.min(clamped, 1.1) * 0.65);
+    // Secondary warm lowpass keeps harsh sawtooth/square buzz smooth in the mix
+    const warmCutoff = 1350 + load * 780 + Math.min(effectiveRpm, 1.1) * 320 + (boostActive ? 420 : 0);
+
+    const isIdle = clampedSpeed < 0.008 && load < 0.08 && !isDrifting && !boostActive;
+    const targetGain = isIdle
+      ? 0.011
+      : profile.gainScale *
+        (0.38 + Math.min(effectiveRpm, 1.18) * 0.48) *
+        (0.6 + load * 0.5) *
+        (boostActive ? 1.12 : 1.0);
 
     const targetDrive =
-      profile.drive * (0.85 + Math.min(clamped, 1.1) * 0.35) +
-      (boostActive ? 0.45 : 0);
+      profile.drive * (0.55 + load * 0.52 + Math.min(effectiveRpm, 1.1) * 0.16) +
+      (boostActive ? 0.35 : 0);
 
-    this.engineMainOsc?.frequency.setTargetAtTime(targetFreq, now, 0.05);
+    // Snappier frequency tracking (0.032s) so gear-shift pitch drops and rev climbs read cleanly
+    this.engineMainOsc?.frequency.setTargetAtTime(targetFreq, now, 0.032);
     this.engineSubOsc?.frequency.setTargetAtTime(
       targetFreq * profile.subRatio,
       now,
-      0.05
+      0.032
     );
-    this.engineDriveGain?.gain.setTargetAtTime(targetDrive, now, 0.06);
-    this.engineFilter?.frequency.setTargetAtTime(targetCutoff, now, 0.06);
-    this.engineGain?.gain.setTargetAtTime(targetGain, now, 0.06);
+    this.engineDriveGain?.gain.setTargetAtTime(targetDrive, now, 0.045);
+    this.engineFilter?.frequency.setTargetAtTime(targetCutoff, now, 0.045);
+    this.engineWarmFilter?.frequency.setTargetAtTime(warmCutoff, now, 0.055);
+    this.engineGain?.gain.setTargetAtTime(targetGain, now, 0.045);
 
     // Tire screech while drifting
-    const screechTarget = isDrifting && clamped > 0.22 ? 0.085 : 0.0001;
+    const screechTarget = isDrifting && clampedSpeed > 0.22 ? 0.062 : 0.0001;
     this.driftNoiseGain?.gain.setTargetAtTime(screechTarget, now, 0.04);
     this.driftFilter?.frequency.setTargetAtTime(
-      1650 + clamped * 550,
+      1650 + clampedSpeed * 550,
       now,
       0.06
     );
 
     // Boost whoosh
-    const boostTarget = boostActive ? 0.11 : 0.0001;
+    const boostTarget = boostActive ? 0.085 : 0.0001;
     this.boostNoiseGain?.gain.setTargetAtTime(boostTarget, now, 0.05);
     this.boostFilter?.frequency.setTargetAtTime(
-      boostActive ? 950 + clamped * 500 : 500,
+      boostActive ? 950 + clampedSpeed * 500 : 500,
       now,
       0.08
     );
 
     // Rain ambience + wet tire spray intensification at speed
     if (this.rainGain && this.rainFilter) {
-      const rainBase = this.currentWeather === 'hujan' ? 0.075 + clamped * 0.07 : 0.0001;
+      const rainBase = this.currentWeather === 'hujan' ? 0.065 + clampedSpeed * 0.055 : 0.0001;
       this.rainGain.gain.setTargetAtTime(rainBase, now, 0.12);
-      this.rainFilter.frequency.setTargetAtTime(980 + clamped * 900, now, 0.12);
+      this.rainFilter.frequency.setTargetAtTime(980 + clampedSpeed * 900, now, 0.12);
     }
+  }
+
+  public playGearShift(upshift: boolean): void {
+    this.init();
+    if (!this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+
+    if (upshift) {
+      // Crisp mechanical shift pop / exhaust bark
+      const popOsc = this.ctx.createOscillator();
+      const popGain = this.ctx.createGain();
+      popOsc.type = 'triangle';
+      popOsc.frequency.setValueAtTime(175, now);
+      popOsc.frequency.exponentialRampToValueAtTime(64, now + 0.048);
+
+      popGain.gain.setValueAtTime(0.001, now);
+      popGain.gain.linearRampToValueAtTime(0.16, now + 0.005);
+      popGain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+
+      popOsc.connect(popGain);
+      popGain.connect(this.sfxGain);
+      popOsc.start(now);
+      popOsc.stop(now + 0.06);
+
+      // Turbo-flutter chirp / wastegate transient
+      if (this.noiseBuffer) {
+        [0, 0.036, 0.07].forEach((offset, idx) => {
+          if (!this.ctx || !this.sfxGain || !this.noiseBuffer) return;
+          const t = now + offset;
+          const src = this.ctx.createBufferSource();
+          src.buffer = this.noiseBuffer;
+
+          const filter = this.ctx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.setValueAtTime(1650 - idx * 240, t);
+          filter.frequency.exponentialRampToValueAtTime(920 - idx * 120, t + 0.034);
+          filter.Q.setValueAtTime(4.2, t);
+
+          const gain = this.ctx.createGain();
+          const amp = idx === 0 ? 0.13 : idx === 1 ? 0.085 : 0.05;
+          gain.gain.setValueAtTime(0.001, t);
+          gain.gain.linearRampToValueAtTime(amp, t + 0.005);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + 0.038);
+
+          src.connect(filter);
+          filter.connect(gain);
+          gain.connect(this.sfxGain);
+          src.start(t);
+          src.stop(t + 0.042);
+        });
+      }
+    } else {
+      // Brief downshift rev-match exhaust blip
+      const blipOsc = this.ctx.createOscillator();
+      const blipFilter = this.ctx.createBiquadFilter();
+      const blipGain = this.ctx.createGain();
+
+      blipOsc.type = 'sawtooth';
+      blipOsc.frequency.setValueAtTime(115, now);
+      blipOsc.frequency.exponentialRampToValueAtTime(235, now + 0.042);
+      blipOsc.frequency.exponentialRampToValueAtTime(140, now + 0.115);
+
+      blipFilter.type = 'lowpass';
+      blipFilter.frequency.setValueAtTime(520, now);
+      blipFilter.frequency.exponentialRampToValueAtTime(1250, now + 0.042);
+      blipFilter.frequency.exponentialRampToValueAtTime(480, now + 0.115);
+
+      blipGain.gain.setValueAtTime(0.001, now);
+      blipGain.gain.linearRampToValueAtTime(0.11, now + 0.015);
+      blipGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+
+      blipOsc.connect(blipFilter);
+      blipFilter.connect(blipGain);
+      blipGain.connect(this.sfxGain);
+      blipOsc.start(now);
+      blipOsc.stop(now + 0.13);
+    }
+  }
+
+  public playCollision(intensity: number): void {
+    this.init();
+    if (!this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+    const power = Math.max(0.2, Math.min(1, Number.isFinite(intensity) ? intensity : 0.5));
+
+    // Punchy low-end body thud
+    const thudOsc = this.ctx.createOscillator();
+    const thudGain = this.ctx.createGain();
+    thudOsc.type = 'sine';
+    thudOsc.frequency.setValueAtTime(105 + power * 55, now);
+    thudOsc.frequency.exponentialRampToValueAtTime(34, now + 0.13 + power * 0.09);
+
+    thudGain.gain.setValueAtTime(0.001, now);
+    thudGain.gain.linearRampToValueAtTime(0.12 + power * 0.22, now + 0.006);
+    thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16 + power * 0.1);
+
+    thudOsc.connect(thudGain);
+    thudGain.connect(this.sfxGain);
+    thudOsc.start(now);
+    thudOsc.stop(now + 0.28);
+
+    // Metallic scrape / crunch noise burst
+    if (this.noiseBuffer) {
+      const scrape = this.ctx.createBufferSource();
+      scrape.buffer = this.noiseBuffer;
+
+      const scrapeFilter = this.ctx.createBiquadFilter();
+      scrapeFilter.type = 'bandpass';
+      scrapeFilter.frequency.setValueAtTime(980 + power * 950, now);
+      scrapeFilter.frequency.exponentialRampToValueAtTime(420, now + 0.14 + power * 0.12);
+      scrapeFilter.Q.setValueAtTime(2.0, now);
+
+      const scrapeGain = this.ctx.createGain();
+      scrapeGain.gain.setValueAtTime(0.001, now);
+      scrapeGain.gain.linearRampToValueAtTime(0.09 + power * 0.17, now + 0.008);
+      scrapeGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15 + power * 0.13);
+
+      scrape.connect(scrapeFilter);
+      scrapeFilter.connect(scrapeGain);
+      scrapeGain.connect(this.sfxGain);
+      scrape.start(now);
+      scrape.stop(now + 0.3);
+    }
+
+    // Subtle metallic chassis clank overtone
+    [610, 895].forEach((freq, idx) => {
+      if (!this.ctx || !this.sfxGain) return;
+      const clank = this.ctx.createOscillator();
+      const clankFilter = this.ctx.createBiquadFilter();
+      const clankGain = this.ctx.createGain();
+
+      clank.type = idx === 0 ? 'triangle' : 'square';
+      clank.frequency.setValueAtTime(freq * (0.94 + power * 0.12), now);
+      clank.frequency.exponentialRampToValueAtTime(freq * 0.68, now + 0.075);
+
+      clankFilter.type = 'bandpass';
+      clankFilter.frequency.setValueAtTime(freq * 1.4, now);
+      clankFilter.Q.setValueAtTime(3.0, now);
+
+      clankGain.gain.setValueAtTime(0.001, now);
+      clankGain.gain.linearRampToValueAtTime((idx === 0 ? 0.07 : 0.04) * power, now + 0.004);
+      clankGain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+
+      clank.connect(clankFilter);
+      clankFilter.connect(clankGain);
+      clankGain.connect(this.sfxGain);
+      clank.start(now);
+      clank.stop(now + 0.095);
+    });
   }
 
   public playCountdown(n: number): void {
@@ -786,86 +1006,136 @@ class AudioEngine {
 
     const now = this.ctx.currentTime;
     const step = this.bgmStep % GAMELAN_MELODY.length;
+    const isSectionB = step >= 32;
     const leadFreq = GAMELAN_MELODY[step];
     const bassFreq = GAMELAN_BASS[step];
+    const marimbaFreq = GAMELAN_MARIMBA[step];
 
-    // Gamelan saron/bonang metallic lead
+    // Warm musical velocity accents (stronger downbeats & syncopated peaks, softer passing notes)
+    const accent =
+      step % 8 === 0
+        ? 1.0
+        : step % 8 === 3 || step % 8 === 6
+          ? 0.86
+          : 0.72;
+    const sectionLift = isSectionB ? 1.08 : 1.0;
+
+    // Gamelan saron/bonang warm melodic lead
     if (leadFreq !== null) {
       const osc = this.ctx.createOscillator();
       const overtone = this.ctx.createOscillator();
+      const warmFilter = this.ctx.createBiquadFilter();
       const gain = this.ctx.createGain();
       const overGain = this.ctx.createGain();
 
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(leadFreq, now);
 
+      // Subtle gamelan bronze shimmer harmonic
       overtone.type = 'sine';
-      overtone.frequency.setValueAtTime(leadFreq * 2.0, now);
+      overtone.frequency.setValueAtTime(leadFreq * (isSectionB ? 2.0 : 2.01), now);
 
+      warmFilter.type = 'lowpass';
+      warmFilter.frequency.setValueAtTime(isSectionB ? 2900 : 2400, now);
+      warmFilter.Q.setValueAtTime(0.8, now);
+
+      const peak = 0.21 * accent * sectionLift;
       gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.24, now + 0.008);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      gain.gain.linearRampToValueAtTime(peak, now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + (step % 4 === 0 ? 0.26 : 0.2));
 
-      overGain.gain.setValueAtTime(0.08, now);
-      overGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      overGain.gain.setValueAtTime(0.065 * accent, now);
+      overGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
 
-      osc.connect(gain);
+      osc.connect(warmFilter);
       overtone.connect(overGain);
-      overGain.connect(gain);
+      overGain.connect(warmFilter);
+      warmFilter.connect(gain);
       gain.connect(this.bgmGain);
 
       osc.start(now);
       overtone.start(now);
-      osc.stop(now + 0.24);
-      overtone.stop(now + 0.13);
+      osc.stop(now + 0.28);
+      overtone.stop(now + 0.14);
     }
 
-    // Bouncy arcade bass
+    // Soft marimba / gamelan wooden resonance harmony layer
+    if (marimbaFreq !== null) {
+      const mOsc = this.ctx.createOscillator();
+      const mHarm = this.ctx.createOscillator();
+      const mHarmGain = this.ctx.createGain();
+      const mGain = this.ctx.createGain();
+
+      mOsc.type = 'sine';
+      mOsc.frequency.setValueAtTime(marimbaFreq, now);
+
+      // Classic marimba 4x / 3x warm wooden overtone transient
+      mHarm.type = 'triangle';
+      mHarm.frequency.setValueAtTime(marimbaFreq * 3.0, now);
+      mHarmGain.gain.setValueAtTime(0.028 * accent, now);
+      mHarmGain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+
+      mGain.gain.setValueAtTime(0.001, now);
+      mGain.gain.linearRampToValueAtTime(0.11 * accent * sectionLift, now + 0.01);
+      mGain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+
+      mOsc.connect(mGain);
+      mHarm.connect(mHarmGain);
+      mHarmGain.connect(mGain);
+      mGain.connect(this.bgmGain);
+
+      mOsc.start(now);
+      mHarm.start(now);
+      mOsc.stop(now + 0.36);
+      mHarm.stop(now + 0.075);
+    }
+
+    // Bouncy warm arcade bass
     if (bassFreq !== null) {
       const bOsc = this.ctx.createOscillator();
       const bGain = this.ctx.createGain();
-      bOsc.type = 'square';
+      bOsc.type = 'triangle';
       bOsc.frequency.setValueAtTime(bassFreq, now);
 
       const bFilter = this.ctx.createBiquadFilter();
       bFilter.type = 'lowpass';
-      bFilter.frequency.setValueAtTime(480, now);
+      bFilter.frequency.setValueAtTime(isSectionB ? 520 : 440, now);
 
       bGain.gain.setValueAtTime(0.001, now);
-      bGain.gain.linearRampToValueAtTime(0.18, now + 0.01);
-      bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      bGain.gain.linearRampToValueAtTime(0.2 * accent, now + 0.01);
+      bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
 
       bOsc.connect(bFilter);
       bFilter.connect(bGain);
       bGain.connect(this.bgmGain);
 
       bOsc.start(now);
-      bOsc.stop(now + 0.2);
+      bOsc.stop(now + 0.22);
     }
 
-    // Kendang-style percussion pulse
-    if (step % 4 === 0) {
-      // Low kendang thump
+    // Kendang-style percussion pulse with Section B syncopation
+    const isKendangThump = step % 4 === 0 || (isSectionB && step % 16 === 14);
+    if (isKendangThump) {
       const kOsc = this.ctx.createOscillator();
       const kGain = this.ctx.createGain();
       kOsc.type = 'sine';
-      kOsc.frequency.setValueAtTime(115, now);
-      kOsc.frequency.exponentialRampToValueAtTime(48, now + 0.08);
-      kGain.gain.setValueAtTime(0.24, now);
-      kGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      kOsc.frequency.setValueAtTime(step % 8 === 0 ? 118 : 104, now);
+      kOsc.frequency.exponentialRampToValueAtTime(46, now + 0.085);
+      kGain.gain.setValueAtTime(step % 4 === 0 ? 0.22 * accent : 0.14, now);
+      kGain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
       kOsc.connect(kGain);
       kGain.connect(this.bgmGain);
       kOsc.start(now);
-      kOsc.stop(now + 0.1);
+      kOsc.stop(now + 0.105);
     } else if (step % 4 === 2 && this.noiseBuffer) {
       // Crisp hi-hat / tak accent
       const hSrc = this.ctx.createBufferSource();
       hSrc.buffer = this.noiseBuffer;
       const hFilter = this.ctx.createBiquadFilter();
       hFilter.type = 'highpass';
-      hFilter.frequency.setValueAtTime(5500, now);
+      hFilter.frequency.setValueAtTime(5600, now);
       const hGain = this.ctx.createGain();
-      hGain.gain.setValueAtTime(0.09, now);
+      hGain.gain.setValueAtTime((isSectionB ? 0.085 : 0.07) * accent, now);
       hGain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
       hSrc.connect(hFilter);
       hFilter.connect(hGain);

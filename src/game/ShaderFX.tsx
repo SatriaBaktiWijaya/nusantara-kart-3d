@@ -773,9 +773,9 @@ const SPEED_BLUR_FRAG = /* glsl */ `
     vec2 aspectPos = vec2(centered.x * uAspect * 0.68, centered.y);
     float r = length(aspectPos);
 
-    // Keep the center of the screen 100% crystal clear for razor-sharp driving & FPP
-    float innerClear = mix(0.46, 0.36, uBoostIntensity);
-    float peripheralMask = smoothstep(innerClear, 1.18, r);
+    // Keep the inner 80%+ of the screen 100% razor-sharp (zero hazy blur over road/vehicle!)
+    float innerClear = mix(0.74, 0.64, uBoostIntensity);
+    float peripheralMask = smoothstep(innerClear, 1.24, r);
     if (peripheralMask < 0.002) discard;
 
     float angle = atan(aspectPos.y, aspectPos.x) / 6.2831853 + 0.5;
@@ -800,8 +800,8 @@ const SPEED_BLUR_FRAG = /* glsl */ `
     vec3 boostColor = mix(vec3(1.0, 0.64, 0.22), vec3(0.32, 0.92, 1.0), smoothstep(0.35, 0.85, streakBroad));
     vec3 finalColor = mix(windColor, boostColor, uBoostIntensity);
 
-    float alpha = edgeSmear * totalIntensity * mix(0.28, 0.48, uBoostIntensity);
-    alpha = clamp(alpha, 0.0, 0.52);
+    float alpha = edgeSmear * totalIntensity * mix(0.10, 0.22, uBoostIntensity);
+    alpha = clamp(alpha, 0.0, 0.22);
 
     if (alpha < 0.004) discard;
     gl_FragColor = vec4(finalColor, alpha);
@@ -850,8 +850,8 @@ const SpeedMotionBlur: React.FC = () => {
     const speed = isActivePhase ? Math.abs(liveRaceData.playerSpeed) : 0;
     const boost = isActivePhase ? liveRaceData.playerBoost : 0;
 
-    // Activates smoothly above ~28 u/s and intensifies strongly during boost
-    const targetSpeed = THREE.MathUtils.clamp((speed - 28) / 18, 0, 1);
+    // Activates subtly only at very high speed (> 37 u/s) or active nitro boost
+    const targetSpeed = THREE.MathUtils.clamp((speed - 37) / 16, 0, 1);
     const targetBoost = boost > 0 ? THREE.MathUtils.clamp(0.55 + boost * 0.45, 0, 1) : 0;
 
     const lerpRate = 1 - Math.exp(-8.5 * dt);
