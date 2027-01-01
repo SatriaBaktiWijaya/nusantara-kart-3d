@@ -312,7 +312,7 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
     };
   }, []);
 
-  useFrame((_, rawDelta) => {
+  useFrame((state, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
     const p = physRef.current;
     const keys = keysRef.current;
@@ -322,24 +322,25 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
       return;
     }
 
-    if (phase === 'countdown') {
+    if (phase === 'loading' || phase === 'countdown') {
       // Allow revving engine on the starting grid during countdown
-      const targetRev = keys.gas ? 0.72 : 0.14;
+      const targetRev = phase === 'countdown' && keys.gas ? 0.72 : 0.14;
       p.rpmRatio = THREE.MathUtils.lerp(p.rpmRatio, targetRev, Math.min(1, dt * 10));
       p.gear = 1;
       extAudio.updateEngine(
-        keys.gas ? 0.35 : 0.04,
+        phase === 'countdown' && keys.gas ? 0.35 : 0.04,
         false,
         false,
         selectedVehicle,
         p.rpmRatio,
-        keys.gas ? 0.85 : 0.1,
+        phase === 'countdown' && keys.gas ? 0.85 : 0.1,
         1
       );
       if (groupRef.current) {
         groupRef.current.position.set(p.x, p.y, p.z);
         groupRef.current.rotation.set(0, p.rotY, 0);
       }
+      liveRaceData.syncCamera?.(state.camera, state.clock.elapsedTime, dt);
       p.hudTimer += dt;
       if (p.hudTimer >= 0.05) {
         p.hudTimer = 0;
@@ -372,6 +373,7 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
       liveRaceData.playerSlipIntensity = 0;
       liveRaceData.playerBraking = false;
       liveRaceData.playerAirborne = false;
+      liveRaceData.syncCamera?.(state.camera, state.clock.elapsedTime, dt);
       extAudio.updateEngine(0.05, false, false, selectedVehicle, p.rpmRatio, 0.08, p.gear);
       return;
     }
@@ -1006,10 +1008,10 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
       }
     }
 
-    // Smooth banked elevation (matching +0.06 elevated asphalt ribbon, NEVER sinking below rising slopes!)
+    // Smooth banked elevation (matching +0.06 elevated asphalt ribbon, zero step-snaps & zero sinking!)
     const roadTopY = closest.surfaceY + 0.08;
-    const lerpedY = THREE.MathUtils.lerp(p.y, roadTopY, Math.min(1, dt * 24));
-    p.y = Math.max(roadTopY, lerpedY);
+    const lerpedY = THREE.MathUtils.lerp(p.y, roadTopY, 1 - Math.exp(-22 * dt));
+    p.y = Math.max(roadTopY - 0.02, lerpedY);
     p.bankAngle = THREE.MathUtils.lerp(p.bankAngle, closest.bankAngle, Math.min(1, dt * 10));
     const headingDotTangent = fx * closest.tangent.x + fz * closest.tangent.z;
     const slopePitch = -closest.tangent.y * headingDotTangent * 0.85;
@@ -1190,9 +1192,20 @@ export const PlayerKart: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
       p.gear
     );
 
-    // Sync lightweight visual props at ~30Hz
+    // Lockstep camera sync immediately after writing groupRef & liveRaceData on the EXACT SAME FRAME!
+    liveRaceData.syncCamera?.(state.camera, state.clock.elapsedTime, dt);
+
+    // Sync lightweight visual props ONLY when discrete VFX change (eliminates 30Hz React re-render stutters in TPP!)
     p.visualTimer += dt;
-    if (p.visualTimer >= 0.033) {
+    const isFppNow = useGameStore.getState().cameraMode === 'fpp';
+    const discreteChanged =
+      visual.isDrifting !== p.isDrifting ||
+      visual.driftLevel !== p.driftLevel ||
+      visual.boostActive !== boostActive ||
+      visual.invincible !== invincibleActive;
+    const needsContinuousSync = isFppNow || Math.abs(p.stunSpin) > 0.02;
+
+    if (discreteChanged || (needsContinuousSync && p.visualTimer >= 0.05)) {
       p.visualTimer = 0;
       const speedKmh = Math.round(Math.abs(p.speed) * 3.4);
       setVisual({

@@ -498,6 +498,7 @@ export const AIRacers: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
         maxLateral
       );
       _posVec.addScaledVector(_rightVec, totalLat);
+      _posVec.y += 0.08;
       const headingY = Math.atan2(_tanVec.x, _tanVec.z);
       const slopePitch = -Math.asin(THREE.MathUtils.clamp(_tanVec.y, -0.5, 0.5));
       const bankRoll =
@@ -559,8 +560,7 @@ export const AIRacers: React.FC<{ trackId: TrackId }> = ({ trackId }) => {
         if (
           !cur ||
           cur.isDrifting !== ai.isDrifting ||
-          cur.boostActive !== (ai.boostTimer > 0) ||
-          Math.abs(cur.steerAngle - ai.steerAngle) > 0.18
+          cur.boostActive !== (ai.boostTimer > 0)
         ) {
           anyFlagChanged = true;
           break;

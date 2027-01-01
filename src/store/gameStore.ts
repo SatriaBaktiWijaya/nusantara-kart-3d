@@ -212,6 +212,8 @@ export const liveRaceData = {
   inMud: false,
   collisionShake: 0,
   lastCollisionPos: null as { x: number; y: number; z: number; time: number } | null,
+  syncCamera: null as ((camera: unknown, elapsedTime: number, dt: number) => void) | null,
+  cameraSyncedFrame: -1,
   aiStuns: {} as Record<string, number>,
   aiImpulses: {} as Record<string, { lat: number; speedDelta: number }>,
 };

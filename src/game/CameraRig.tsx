@@ -20,6 +20,7 @@ export const CameraRig: React.FC = () => {
 
   // Reusable scratch vectors to avoid GC churn at 60fps
   const desiredLook = useRef(new THREE.Vector3());
+  const frameCounterRef = useRef(0);
 
   useEffect(() => {
     initializedRef.current = false;
@@ -29,10 +30,13 @@ export const CameraRig: React.FC = () => {
     smoothDistRef.current = 5.5;
   }, [raceId, cameraMode]);
 
-  useFrame((state, rawDelta) => {
-    const dt = Math.min(rawDelta, 0.05);
-    const camera = state.camera as THREE.PerspectiveCamera;
-    const spec = VEHICLES[selectedVehicle];
+  const updateCameraNow = useRef((rawCamera: unknown, t: number, dt: number) => {
+    const camera = rawCamera as THREE.PerspectiveCamera;
+    const storeState = useGameStore.getState();
+    const activeCameraMode = storeState.cameraMode;
+    const activeVehicle = storeState.selectedVehicle;
+    const activePhase = storeState.phase;
+    const spec = VEHICLES[activeVehicle];
 
     const pos = liveRaceData.playerPos;
     const rotY = liveRaceData.playerRotY;
@@ -68,7 +72,6 @@ export const CameraRig: React.FC = () => {
 
     const speedRatio = THREE.MathUtils.clamp(Math.abs(speed) / spec.physics.maxSpeed, 0, 1.35);
     const isBoosting = boost > 0;
-    const t = state.clock.elapsedTime;
 
     // Smoothly decay collision impact shake & compute crisp high-frequency camera punch
     const colShake = liveRaceData.collisionShake;
@@ -83,7 +86,7 @@ export const CameraRig: React.FC = () => {
     const impactZ = impactMag > 0 ? Math.sin(t * 71) * impactMag * 0.18 : 0;
     const impactRoll = impactMag > 0 ? Math.sin(t * 67) * impactMag * 0.065 : 0;
 
-    if (cameraMode === 'tpp') {
+    if (activeCameraMode === 'tpp') {
       // Zero longitudinal lag: anchor camera directly to playerPos at a tightly controlled hero distance,
       // smoothing ONLY camera yaw, height, distance & subtle lateral offset so the vehicle NEVER shoots far ahead!
       const targetDist = (isBoosting ? 6.05 : 5.5) + airFactor * 0.45;
@@ -91,7 +94,7 @@ export const CameraRig: React.FC = () => {
       const lookAhead = 7.5;
       const targetLateral = lookBack ? 0 : -steer * 0.65;
 
-      if (!initializedRef.current || phase === 'countdown') {
+      if (!initializedRef.current || activePhase === 'countdown' || activePhase === 'loading') {
         smoothYawRef.current = rotY;
         smoothYRef.current = pos.y;
         smoothLateralRef.current = targetLateral;
@@ -167,7 +170,7 @@ export const CameraRig: React.FC = () => {
         (isBoosting ? 69 : 60 + speedRatio * 4.5) + airFactor * 4.0 + impactMag * 2.0;
       camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 7));
       camera.updateProjectionMatrix();
-    } else if (cameraMode === 'fpp') {
+    } else if (activeCameraMode === 'fpp') {
       const { cockpitHeight, cockpitForward } = spec.physics;
       // Subtle engine vibration in cockpit (quiet at idle, scales up with speed/boost)
       const vibAmp = 0.002 + speedRatio * 0.004 + (isBoosting ? 0.006 : 0);
@@ -232,6 +235,29 @@ export const CameraRig: React.FC = () => {
       camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 8));
       camera.updateProjectionMatrix();
       initializedRef.current = true;
+    }
+  });
+
+  // Register synchronous lockstep camera updater so PlayerKart moves camera on the EXACT SAME FRAME
+  useEffect(() => {
+    const syncFn = (rawCamera: unknown, elapsedTime: number, dt: number) => {
+      liveRaceData.cameraSyncedFrame = frameCounterRef.current;
+      updateCameraNow.current(rawCamera, elapsedTime, dt);
+    };
+    liveRaceData.syncCamera = syncFn;
+    return () => {
+      if (liveRaceData.syncCamera === syncFn) {
+        liveRaceData.syncCamera = null;
+      }
+    };
+  }, []);
+
+  // Fallback tick only if PlayerKart didn't already run syncCamera this frame (e.g. paused)
+  useFrame((state, rawDelta) => {
+    const curFrame = frameCounterRef.current;
+    frameCounterRef.current += 1;
+    if (liveRaceData.cameraSyncedFrame !== curFrame) {
+      updateCameraNow.current(state.camera, state.clock.elapsedTime, Math.min(rawDelta, 0.05));
     }
   });
 

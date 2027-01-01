@@ -384,33 +384,43 @@ export function findClosestOnTrack(
   const segLen = track.length / n;
   const frac = THREE.MathUtils.clamp(along / segLen, -0.5, 0.5);
   let interpPoint: THREE.Vector3;
+  let interpTangent: THREE.Vector3;
+  let interpRight: THREE.Vector3;
+  let interpUp: THREE.Vector3;
   let interpT: number;
   let interpBank: number;
 
   if (frac >= 0) {
     interpPoint = s.point.clone().lerp(next.point, frac);
+    interpTangent = s.tangent.clone().lerp(next.tangent, frac).normalize();
+    interpRight = s.right.clone().lerp(next.right, frac).normalize();
+    interpUp = s.up.clone().lerp(next.up, frac).normalize();
     interpT = (bestIdx + frac) / n;
     interpBank = THREE.MathUtils.lerp(s.bankAngle, next.bankAngle, frac);
   } else {
-    interpPoint = s.point.clone().lerp(prev.point, -frac);
+    const a = -frac;
+    interpPoint = s.point.clone().lerp(prev.point, a);
+    interpTangent = s.tangent.clone().lerp(prev.tangent, a).normalize();
+    interpRight = s.right.clone().lerp(prev.right, a).normalize();
+    interpUp = s.up.clone().lerp(prev.up, a).normalize();
     interpT = ((bestIdx + frac + n) % n) / n;
-    interpBank = THREE.MathUtils.lerp(s.bankAngle, prev.bankAngle, -frac);
+    interpBank = THREE.MathUtils.lerp(s.bankAngle, prev.bankAngle, a);
   }
 
   const relX = x - interpPoint.x;
   const relZ = z - interpPoint.z;
-  const lateralOffset = relX * s.right.x + relZ * s.right.z;
+  const lateralOffset = relX * interpRight.x + relZ * interpRight.z;
   const absLateral = Math.abs(lateralOffset);
-  // Exact Y on banked road surface
-  const surfaceY = interpPoint.y + lateralOffset * s.right.y;
+  // Smooth continuous Y on banked road surface (zero segment-boundary step snaps!)
+  const surfaceY = interpPoint.y + lateralOffset * interpRight.y;
 
   return {
     sampleIndex: bestIdx,
     t: ((interpT % 1) + 1) % 1,
     point: interpPoint,
-    tangent: s.tangent,
-    right: s.right,
-    up: s.up,
+    tangent: interpTangent,
+    right: interpRight,
+    up: interpUp,
     bankAngle: interpBank,
     lateralOffset,
     absLateral,

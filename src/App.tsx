@@ -221,7 +221,7 @@ export default function App() {
     <div className="relative w-screen h-screen overflow-hidden bg-slate-950">
       <Canvas
         shadows
-        dpr={quality === 'high' ? [1, 2] : [1, 1.25]}
+        dpr={quality === 'high' ? [1, 1.5] : [1, 1]}
         gl={{ antialias: true, powerPreference: 'high-performance' }}
       >
         <Suspense fallback={null}>
@@ -234,7 +234,7 @@ export default function App() {
           <PlayerKart key={`player-${selectedTrack}-${raceId}`} trackId={selectedTrack} />
           <AIRacers key={`ai-${selectedTrack}-${raceId}`} trackId={selectedTrack} />
           <ItemsSystem key={`items-${selectedTrack}-${raceId}`} trackId={selectedTrack} />
-          <CameraRig />
+          <CameraRig key={`cam-${selectedTrack}-${raceId}`} />
           {phase === 'loading' && (
             <SceneWarmup
               key={`warmup-${selectedTrack}-${raceId}`}
